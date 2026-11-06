@@ -2,7 +2,7 @@
 
 ## 1. Introduction
 
-Mysore Dasara is a desktop browser experience for exploring procedural, physically based 3D interpretations of festival landmarks and activities. The application combines a cinematic introduction, a scene selector and five interactive 3D environments. It is designed as a Computer Graphics and Virtual Reality coursework prototype using the three I's as an organizing framework.
+Mysore Dasara is a desktop browser experience for exploring procedural, physically based 3D interpretations of festival landmarks and activities. The application combines a cinematic introduction, a scene selector and seven connected 3D environments explored in first person. It is designed as a Computer Graphics and Virtual Reality coursework prototype using the three I's as an organizing framework.
 
 ## 2. Problem statement
 
@@ -11,7 +11,8 @@ A static description or image gallery provides limited opportunity to inspect a 
 ## 3. Objectives
 
 - Build a responsive desktop browser experience with a clear landing and scene selection flow.
-- Represent the palace, procession, heritage village, exhibition and torchlight parade using original lightweight geometry.
+- Represent the palace, durbar hall, procession, heritage village, exhibition, torchlight parade and Chamundi Hill.
+- Put the visitor inside the festival in first person, and make objects in the world operable rather than decorative.
 - Demonstrate perspective viewing, object transforms, material differences, lighting and animation.
 - Make scenes discoverable through trackpad friendly orbit controls, keyboard movement, clickable objects and event controls.
 - Keep setup local and avoid a required backend or remote 3D asset dependency.
@@ -31,21 +32,22 @@ The cultural information is intentionally introductory. The palace is described 
 
 ## 6. System architecture
 
-`App.tsx` owns the landing/selection/world flow, scene choice, settings, discovery progress and event state. `scenes/World.tsx` owns the Canvas and rendering pipeline: gradient sky, sun or moon with soft shadows, hemisphere fill, image-based lighting, fog, the post-processing chain, the camera rig and keyboard walking. Scene content is split by subject: `Palace.tsx` (architecture and night illumination), `Environments.tsx` (procession, village, exhibition and parade), `Figures.tsx` (loads the glTF elephant, performers and crowds) and `Nature.tsx` (trees and palms). `geometry.ts` holds reusable geometry builders, and `systems/TextureSystem.ts` paints every surface texture from seeded fractal noise at start-up. `tools/blender/` holds the Python scripts that build the glTF models in `public/models/`. `systems/CollisionSystem.ts` provides footprints for movement, and `systems/AudioSystem.ts` creates user initiated Web Audio tones.
+`App.tsx` owns the landing/selection/world flow, scene choice, settings, discovery progress and event state. `scenes/World.tsx` owns the Canvas and rendering pipeline: gradient sky, sun or moon with soft shadows, hemisphere fill, image-based lighting, fog, the post-processing chain, the camera rig and keyboard walking. Scene content is split by subject: `Palace.tsx` (architecture and night illumination), `Environments.tsx` (procession, village, exhibition and parade), `Figures.tsx` (loads the glTF elephant, performers and crowds) and `Nature.tsx` (trees and palms). `geometry.ts` holds reusable geometry builders, and `systems/TextureSystem.ts` paints every surface texture from seeded fractal noise at start-up. `tools/blender/` holds the Python scripts that build the glTF models in `public/models/`. `Player.tsx` is the first-person controller, `Interaction.tsx` is the crosshair targeting system, and `Backdrop.tsx` provides the distant hills, city and gateways. `systems/GameState.ts` holds state shared by the 3D world and the HUD, `systems/CollisionSystem.ts` provides walkable space (bounds, solids, platforms, ramps and moving obstacles), and `systems/AudioSystem.ts` synthesises a spatial soundscape.
 
 ## 7. The three I's of VR
 
 | Principle | Current implementation |
 | --- | --- |
-| Immersion | Interactive 3D scenes, orbit camera, atmospheric fog, palace day/night lighting, point lights, animated procession and optional generated ambient tones. |
-| Interaction | Trackpad orbit and zoom, WASD movement with simple scene collision regions, clickable scene objects, field notes, story collection, event start/pause/replay, scene navigation and lighting controls. |
-| Imagination | Aerial view, user selected festival scenes, customizable palace accent colour, controllable parade lights and a simulated procession route. |
+| Immersion | First-person view at eye height with pointer-lock mouse-look, head bob and surface-dependent footsteps; collision and climbable steps; riding the howdah and giant wheel and sitting on the throne from their own point of view; a carried torch or lantern that lights the surroundings; generated spatial audio; a HUD that disappears while exploring. |
+| Interaction | Crosshair targeting and `E` or click to use about 70 operable objects: wall switches, levers and street lamps, oil lamps, drums, a bell, a well, a fountain, firework mortars, a torch-and-cauldron chain, and the procession and giant wheel themselves. The user starts these events, so nothing runs on its own pace by default. |
+| Imagination | Flying like Garuda; changing the hour across dawn, midday, dusk and night; walking into a palace hall; gateways joining the places under one skyline; and the Nine Nights, where lighting each lamp tells part of the legend and the ninth brings on the night, a sky mandala and rising lanterns. |
 
 ## 8. Computer Graphics concepts
 
 - **Procedural modelling:** palace arcades are 2D shapes with cusped (multifoil) arch holes extruded into walls; onion domes, finials, balusters and columns are lathe (surface-of-revolution) profiles; village roofs are hipped meshes built vertex by vertex; trunks, tusks, tails and the elephant's trunk are tubes swept along Catmull–Rom splines with a variable radius.
 - **Transformations and hierarchy:** jointed limbs are nested groups (hip → knee, shoulder → elbow) so a child rotation composes with its parent; the procession is one parent group translated along the route and rotated at each end.
-- **Camera and projection:** a perspective camera with orbit, pan and zoom; WASD movement translates the camera and the orbit target together; an aerial viewpoint is available.
+- **Camera and projection:** a perspective camera with a yaw and pitch controller at 72° field of view; rides attach the camera to moving anchors and carry the carrier's rotation into the view; an orbiting aerial view remains available at 45°.
+- **Picking:** each frame a ray from the view centre is tested against invisible proxy boxes, with actions ranked above notes, so targeting is independent of mesh complexity.
 - **Lighting and shading:** physically based (metal/roughness) materials; a directional sun or moon with PCF soft shadow maps; hemisphere sky light; image-based lighting from a procedurally rendered light-panel environment for reflections on gilded metal; point and spot lights for lamps, torches and floodlights.
 - **Texture mapping:** colour and height maps generated from seeded fractal Brownian motion noise (masonry, plaster, grass, earth, paving, clay tiles, elephant hide and a zari-bordered caparison); height maps are used as bump maps; UVs are rescaled to world units so textures keep a constant physical size; foliage uses alpha-tested leaf-cluster cards.
 - **Post-processing:** screen-space ambient occlusion (N8AO), HDR bloom applied only to emissive values above 1.0 (palace bulbs, string lights, torch flames, fireworks), ACES filmic tone mapping, vignette and SMAA anti-aliasing.
@@ -54,7 +56,9 @@ The cultural information is intentionally introductory. The palace is described 
 - **Skeletal animation:** skinned meshes are driven by an animation mixer with crossfades. Clips are blended per bone so a figure can walk with its legs while its arms hold a torch or drum, and props follow the hand bones each frame.
 - **Animation and particles:** an elephant lateral-sequence gait with knee flexion; a rotating giant wheel and torch formation; flickering flames; fireworks as a point-sprite particle system with ballistic motion, drag and fading.
 - **Atmosphere:** exponential fog and a gradient sky shader with a sun glow by day, and a moon and star field by night.
-- **Collision:** keyboard movement is bounded by the scene area and blocked by rectangular footprints of the palace, houses, stalls, giant wheel and parade dais.
+- **Collision:** per-axis tests let the player slide along solids; a height function with platforms and ramps supports stairs, with a step limit that stops the player at high ledges; moving obstacles such as the elephant push the player aside.
+- **Lighting efficiency:** the sun's shadow frustum follows the player in fixed steps to avoid shimmer, and switchable lights stay allocated at zero intensity, because changing the number of lights would force shader recompilation and a visible stutter.
+- **Sound:** all audio is synthesised with Web Audio, using HRTF panners for positioned sources and a listener updated from the camera.
 
 ## 9. Design and implementation
 
@@ -62,13 +66,16 @@ The visual system uses a dark navy base, warm gold accents, ivory text, restrain
 
 ## 10. Results and verification
 
-The production build completes with `npm run build`, and TypeScript checks pass. All five environments were checked in the browser by day and by night (the parade is night only), including the procession and parade start/pause/replay controls. Five 1920×1080 captures are included in `screenshots/`. At 1920×1080 on High, triangles per frame including shadow passes were about 0.97 million in Jamboo Savari, 0.68 million in the parade, 0.58 million in the palace and under 0.1 million in the village and exhibition. The bundle is split into separate vendor chunks (Three.js, React Three Fiber, Drei and the post-processing library). No measured frame-rate or device benchmark is claimed.
+The production build completes with `npm run build`, and TypeScript checks pass. All seven environments were checked in the browser. Interactions in every scene were exercised through the same input path as a user's key presses and the results checked, including the light circuits, stairs, rides, the torch-and-cauldron chain and all nine lamps. Seven 1920×1080 captures are included in `screenshots/`. At 1920×1080 on Medium, triangles per frame including shadow passes were about 1.17 million in Jamboo Savari (1,181 draw calls), 0.69 million in the parade, 0.59 million in the palace, and under 0.1 million in the village, exhibition, hall and hilltop. The bundle is split into separate vendor chunks (Three.js, React Three Fiber, Drei and the post-processing library). No measured frame-rate or device benchmark is claimed.
 
 ## 11. Limitations
 
 - Scenes are interpretations, not photogrammetry; the palace follows the overall composition of Mysore Palace but is not measured from it.
 - Human figures use third-party CC0 base meshes and clips (credited in the README), adapted with simple costumes. Their proportions are heroic rather than typical, and there are small gaps at the garment seams when viewed up close.
-- Crowds are static instanced figures, low in detail when viewed up close.
+- Crowds are static instanced figures, low in detail when viewed up close, and they do not react to the player.
+- Buildings beyond the walkable areas are simple shapes, and the palace wings cannot be entered; only the central arch leads inside.
+- Flight ignores collision. Mouse capture depends on the browser's pointer-lock support; dragging to look is the fallback.
+- Automated checks exercised the logic with stepped frames, so real-time feel should be judged by a person using the application.
 - The elephant's skin weights are distance-based rather than hand painted, and its clips are hand-authored by script rather than motion captured.
 - Audio is generated ambient tone, not recorded festival music or crowd audio.
 - Movement collision uses rectangular footprints, not detailed collision meshes.
@@ -77,8 +84,8 @@ The production build completes with `npm run build`, and TypeScript checks pass.
 
 ## 12. Future enhancements
 
-Add culturally reviewed interpretive content; licensed/original festival recordings; explicit collision geometry; low-poly instancing for repeated props; and target-device frame-time measurements. Add a report appendix with selected scene captures if a submission format requires embedded images.
+Add culturally reviewed interpretive content; licensed or original festival recordings; a crowd that reacts to the procession; WebXR headset support; and target-device frame-time measurements. Add a report appendix with selected scene captures if a submission format requires embedded images.
 
 ## 13. Conclusion
 
-The prototype demonstrates a complete browser navigation flow and five selectable interactive scenes while exposing core graphics techniques in source code. It provides a working foundation for a semester project and makes its procedural scope and unmeasured performance limits explicit.
+The prototype places the visitor inside seven connected environments in first person and makes the festival respond to them, while exposing core graphics techniques in source code. It provides a working foundation for a semester project and makes its procedural scope and unmeasured performance limits explicit.

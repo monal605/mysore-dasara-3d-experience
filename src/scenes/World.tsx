@@ -5,26 +5,42 @@ import { Bloom, EffectComposer, N8AO, SMAA, ToneMapping, Vignette } from '@react
 import { ToneMappingMode } from 'postprocessing';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
-import { isMovementBlocked } from '../systems/CollisionSystem';
 import { getSceneTextures } from '../systems/TextureSystem';
+import { sound } from '../systems/AudioSystem';
+import { useGame, type TimeOfDay } from '../systems/GameState';
+import { City, Hills } from './Backdrop';
+import { ChamundiHill } from './Chamundi';
+import { DurbarHall } from './Durbar';
 import { Exhibition, Parade, Savari, Village } from './Environments';
+import { InteractionSystem } from './Interaction';
+import { FirstPerson, HeldItem, PetalThrower } from './Player';
 import { Palace, PalaceGrounds } from './Palace';
 import type { Discovery, SceneId } from './shared';
 
 export type { Discovery, SceneId } from './shared';
 
 type WorldProps = {
-  quality: string; replayKey: number; scene: SceneId; night: boolean; procession: boolean; parade: boolean; gold: string;
-  onDiscover: (item: Discovery) => void; aerial: boolean; onCaptureReady: (capture: () => void) => void; hero?: boolean;
+  quality: string; replayKey: number; scene: SceneId; time: TimeOfDay; procession: boolean; parade: boolean; gold: string;
+  onDiscover: (item: Discovery) => void; aerial: boolean; onCaptureReady: (capture: () => void) => void; hero?: boolean; immersive?: boolean;
 };
 
-/** Camera position and orbit target for each scene (walk and aerial views). */
+/** Overhead camera for the aerial view, and a static framing behind the menus. */
 const views: Record<SceneId, { pos: [number, number, number]; target: [number, number, number]; aerial: [number, number, number]; max: number }> = {
-  palace: { pos: [6, 5.5, 40], target: [0, 8.5, 0], aerial: [34, 38, 52], max: 80 },
-  savari: { pos: [14, 2.6, 3.4], target: [0, 2.6, -0.8], aerial: [0, 26, 30], max: 55 },
-  village: { pos: [3, 4.2, 19], target: [0, 2, 0], aerial: [0, 24, 24], max: 45 },
-  exhibition: { pos: [4, 3.6, 16], target: [0, 3.2, -3], aerial: [0, 22, 24], max: 45 },
-  parade: { pos: [0, 5.5, 21], target: [0, 4.5, -2], aerial: [0, 26, 24], max: 45 },
+  palace: { pos: [6, 5.5, 40], target: [0, 8.5, 0], aerial: [34, 38, 52], max: 110 },
+  savari: { pos: [14, 2.6, 3.4], target: [0, 2.6, -0.8], aerial: [30, 34, 34], max: 110 },
+  village: { pos: [3, 4.2, 19], target: [0, 2, 0], aerial: [0, 24, 24], max: 70 },
+  exhibition: { pos: [4, 3.6, 16], target: [0, 3.2, -3], aerial: [0, 22, 26], max: 70 },
+  parade: { pos: [0, 5.5, 21], target: [0, 4.5, -2], aerial: [0, 26, 26], max: 70 },
+  durbar: { pos: [0, 2.6, 17], target: [0, 3, -14], aerial: [0, 7.4, 19], max: 24 },
+  chamundi: { pos: [4, 4, 30], target: [0, 7, -14], aerial: [28, 34, 48], max: 110 },
+};
+
+/** Everything that changes with the hour: sky, sun, fill light, haze and the colour of the far hills. */
+const skies: Record<TimeOfDay, { top: string; horizon: string; glow: string; sun: [number, number, number]; sunColor: string; sunPower: number; fillSky: string; fillGround: string; fill: number; fog: string; fogDensity: number; hills: string; env: number }> = {
+  dawn: { top: '#3f6ba8', horizon: '#f4c9a8', glow: '#ffcf9e', sun: [-70, 13, 18], sunColor: '#ffc48e', sunPower: 2.8, fillSky: '#c3d0ea', fillGround: '#7c6250', fill: 0.42, fog: '#e7cdb9', fogDensity: 0.0048, hills: '#b9a7a6', env: 0.14 },
+  day: { top: '#3f74b5', horizon: '#c9dbe8', glow: '#fff0d0', sun: [-62, 34, 22], sunColor: '#ffeed6', sunPower: 4.2, fillSky: '#d6e6ff', fillGround: '#8a7458', fill: 0.5, fog: '#c4d5e2', fogDensity: 0.0042, hills: '#9eb1b5', env: 0.16 },
+  dusk: { top: '#25366e', horizon: '#f2905c', glow: '#ffb070', sun: [72, 9, 24], sunColor: '#ff9f62', sunPower: 2.1, fillSky: '#7c88ba', fillGround: '#4a3428', fill: 0.42, fog: '#cf8f72', fogDensity: 0.0052, hills: '#6d4a5c', env: 0.13 },
+  night: { top: '#03060d', horizon: '#1a2440', glow: '#3a2c2a', sun: [-120, 110, -260], sunColor: '#a8bce6', sunPower: 0.55, fillSky: '#3d4f78', fillGround: '#14100c', fill: 0.35, fog: '#0d1424', fogDensity: 0.011, hills: '#0c1220', env: 0.12 },
 };
 
 /** Gradient sky dome (zenith → horizon, with a warm glow around the sun), unaffected by fog. */
@@ -65,40 +81,57 @@ function Moon() {
   );
 }
 
-/** Lighting rig: physically-motivated sun/moon, sky fill, image-based reflections and fog. */
-function Atmosphere({ night, quality }: { night: boolean; quality: string }) {
-  const { scene } = useThree();
+/** Lighting rig: sun or moon, sky fill, image-based reflections and fog, all set by the time of day. */
+function Atmosphere({ time, quality }: { time: TimeOfDay; quality: string }) {
+  const scene = useThree((state) => state.scene);
+  const camera = useThree((state) => state.camera);
+  const sky = skies[time];
+  const night = time === 'night';
   useEffect(() => {
-    scene.fog = new THREE.FogExp2(night ? '#0d1424' : '#c4d5e2', night ? 0.011 : 0.0042);
+    scene.fog = new THREE.FogExp2(sky.fog, sky.fogDensity);
     return () => { scene.fog = null; };
-  }, [scene, night]);
+  }, [scene, sky]);
   const mapSize = quality === 'High' ? 4096 : 2048;
-  const sunPos: [number, number, number] = night ? [-30, 45, 20] : [-62, 34, 22];
+  const shadowDir: [number, number, number] = night ? [-30, 45, 20] : sky.sun;
+  const light = useRef<THREE.DirectionalLight>(null);
+  const target = useMemo(() => new THREE.Object3D(), []);
+  // The shadow area travels with you, snapped in steps so shadows do not shimmer as you walk.
+  useFrame(() => {
+    if (!light.current) return;
+    const x = Math.round(camera.position.x / 12) * 12;
+    const z = Math.round(camera.position.z / 12) * 12;
+    if (target.position.x === x && target.position.z === z && light.current.target === target) return;
+    target.position.set(x, 0, z);
+    target.updateMatrixWorld();
+    light.current.target = target;
+    light.current.position.set(x + shadowDir[0], shadowDir[1], z + shadowDir[2]);
+  });
   return (
     <>
-      {night
-        ? <><GradientSky top="#03060d" horizon="#1a2440" glow="#3a2c2a" sun={[-120, 110, -260]} /><Moon /><Stars radius={300} depth={60} count={2500} factor={6} saturation={0} fade speed={0.4} /></>
-        : <GradientSky top="#3f74b5" horizon="#c9dbe8" glow="#fff0d0" sun={sunPos} />}
-      <hemisphereLight args={[night ? '#3d4f78' : '#d6e6ff', night ? '#14100c' : '#8a7458', night ? 0.35 : 0.5]} />
+      <GradientSky top={sky.top} horizon={sky.horizon} glow={sky.glow} sun={sky.sun} />
+      {night && <><Moon /><Stars radius={300} depth={60} count={2500} factor={6} saturation={0} fade speed={0.4} /></>}
+      <hemisphereLight args={[sky.fillSky, sky.fillGround, sky.fill]} />
+      <primitive object={target} />
       {/* Keyed by resolution: a shadow map cannot be resized once allocated, or it samples stale regions. */}
       <directionalLight
+        ref={light}
         key={mapSize}
-        position={sunPos}
-        intensity={night ? 0.55 : 4.2}
-        color={night ? '#a8bce6' : '#ffeed6'}
+        position={shadowDir}
+        intensity={sky.sunPower}
+        color={sky.sunColor}
         castShadow
         shadow-mapSize={[mapSize, mapSize]}
         shadow-bias={-0.0004}
         shadow-normalBias={0.05}
       >
         {/* The shadow frustum must be attached as a camera so its projection matrix is rebuilt. */}
-        <orthographicCamera attach="shadow-camera" args={[-50, 50, 42, -34, 1, 180]} />
+        <orthographicCamera attach="shadow-camera" args={[-55, 55, 48, -40, 1, 200]} />
       </directionalLight>
       {/* Image-based lighting from a procedural studio of light panels: gives metals and glazes real reflections. */}
-      <Environment key={night ? 'n' : 'd'} resolution={128} frames={1} environmentIntensity={night ? 0.12 : 0.16}>
-        <color attach="background" args={[night ? '#0a0f1c' : '#9fb7cf']} />
+      <Environment key={time} resolution={128} frames={1} environmentIntensity={sky.env}>
+        <color attach="background" args={[night ? '#0a0f1c' : time === 'day' ? '#9fb7cf' : '#a8807a']} />
         <Lightformer form="rect" intensity={night ? 0.6 : 3} color={night ? '#6d84b8' : '#ffffff'} position={[0, 12, 0]} rotation-x={Math.PI / 2} scale={[40, 40, 1]} />
-        <Lightformer form="rect" intensity={night ? 2 : 6} color={night ? '#ffb46a' : '#fff1dc'} position={[-10, 5, 8]} scale={[10, 4, 1]} target={[0, 0, 0]} />
+        <Lightformer form="rect" intensity={night ? 2 : 6} color={night ? '#ffb46a' : sky.sunColor} position={[-10, 5, 8]} scale={[10, 4, 1]} target={[0, 0, 0]} />
         <Lightformer form="rect" intensity={night ? 0.3 : 1.2} color={night ? '#30406a' : '#c8d8ff'} position={[10, 3, -8]} scale={[12, 3, 1]} target={[0, 0, 0]} />
         <Lightformer form="rect" intensity={night ? 0.1 : 0.8} color={night ? '#1a1410' : '#b49a78'} position={[0, -6, 0]} rotation-x={-Math.PI / 2} scale={[40, 40, 1]} />
       </Environment>
@@ -109,13 +142,13 @@ function Atmosphere({ night, quality }: { night: boolean; quality: string }) {
 function Ground({ scene }: { scene: SceneId }) {
   const tex = getSceneTextures();
   const maps = useMemo(() => {
-    const m = tex.grass.map.clone(); m.repeat.set(60, 60); m.needsUpdate = true;
-    const b = tex.grass.bump.clone(); b.repeat.set(60, 60); b.needsUpdate = true;
+    const m = tex.grass.map.clone(); m.repeat.set(160, 160); m.needsUpdate = true;
+    const b = tex.grass.bump.clone(); b.repeat.set(160, 160); b.needsUpdate = true;
     return { m, b };
   }, [tex]);
   return (
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
-      <planeGeometry args={[600, 600]} />
+      <planeGeometry args={[1600, 1600]} />
       <meshStandardMaterial map={maps.m} bumpMap={maps.b} bumpScale={3} color={scene === 'parade' ? '#5d5a4a' : '#ffffff'} roughness={1} />
     </mesh>
   );
@@ -137,71 +170,56 @@ function PostFX({ quality, night }: { quality: string; night: boolean }) {
   );
 }
 
-/** WASD walking: moves the camera and the orbit target together, with bounds and simple collision. */
-function KeyboardWalk({ enabled, scene }: { enabled: boolean; scene: SceneId }) {
-  const camera = useThree((s) => s.camera);
-  const controls = useThree((s) => s.controls) as OrbitControlsImpl | null;
-  const keys = useRef(new Set<string>());
-  useEffect(() => {
-    const down = (e: KeyboardEvent) => { if (!(e.target instanceof HTMLInputElement)) keys.current.add(e.key.toLowerCase()); };
-    const up = (e: KeyboardEvent) => keys.current.delete(e.key.toLowerCase());
-    const blur = () => keys.current.clear();
-    window.addEventListener('keydown', down);
-    window.addEventListener('keyup', up);
-    window.addEventListener('blur', blur);
-    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', blur); };
-  }, []);
-  useFrame((_, delta) => {
-    if (!enabled) return;
-    const k = keys.current;
-    const v = new THREE.Vector3();
-    if (k.has('w') || k.has('arrowup')) v.z -= 1;
-    if (k.has('s') || k.has('arrowdown')) v.z += 1;
-    if (k.has('a') || k.has('arrowleft')) v.x -= 1;
-    if (k.has('d') || k.has('arrowright')) v.x += 1;
-    if (!v.lengthSq()) return;
-    v.applyQuaternion(camera.quaternion);
-    v.y = 0;
-    v.normalize().multiplyScalar(Math.min(delta, 0.05) * (k.has('shift') ? 14 : 7));
-    const next = camera.position.clone().add(v);
-    next.x = THREE.MathUtils.clamp(next.x, -45, 45);
-    next.z = THREE.MathUtils.clamp(next.z, -40, 50);
-    if (isMovementBlocked(scene, next.x, next.z)) return;
-    const applied = next.sub(camera.position);
-    camera.position.add(applied);
-    camera.position.y = Math.max(1.7, camera.position.y);
-    if (controls) { controls.target.add(applied); controls.update(); }
-  });
-  return null;
-}
-
-function CameraRig({ scene, aerial, hero }: { scene: SceneId; aerial: boolean; hero: boolean }) {
+/** Static framing behind menus, and the overhead view. First-person movement is handled by FirstPerson. */
+function CameraRig({ scene, aerial, hero, immersive }: { scene: SceneId; aerial: boolean; hero: boolean; immersive: boolean }) {
   const camera = useThree((s) => s.camera);
   const controls = useThree((s) => s.controls) as OrbitControlsImpl | null;
   useEffect(() => {
+    if (immersive) return;
     const v = views[scene];
     const pos: [number, number, number] = hero ? [-6, 4.5, 44] : aerial ? v.aerial : v.pos;
     const target: [number, number, number] = hero ? [-11, 9.5, 0] : v.target;
     camera.position.set(...pos);
     if (controls) { controls.target.set(...target); controls.update(); } else camera.lookAt(...target);
-  }, [camera, controls, scene, aerial, hero]);
+  }, [camera, controls, scene, aerial, hero, immersive]);
   return null;
 }
 
-function SceneContent({ scene, night, procession, parade, replayKey, gold, onDiscover, aerial, quality, hero = false }: WorldProps) {
-  const isNight = night || scene === 'parade';
+const cityAvoid: Partial<Record<SceneId, (x: number, z: number) => boolean>> = {
+  savari: (x, z) => Math.abs(z) < 42 && x > -80 && x < 170,
+};
+
+function SceneContent({ scene, time, procession, parade, replayKey, gold, onDiscover, aerial, quality, hero = false, immersive = false }: WorldProps) {
+  // The parade always happens after dark. The hill waits at dusk, and the ninth lamp brings on the night.
+  const legend = useGame((s) => s.legend);
+  const hour: TimeOfDay = scene === 'parade' ? 'night' : scene === 'chamundi' ? (legend ? 'night' : 'dusk') : time;
+  const isNight = hour === 'night' || hour === 'dusk';
+  const outdoors = scene !== 'durbar';
+  const noiseFree = hour === 'night';
+  useEffect(() => { sound.setAmbience(scene, hour === 'night'); }, [scene, hour]);
   return (
     <>
-      <Atmosphere night={isNight} quality={quality} />
-      <Ground scene={scene} />
+      <Atmosphere time={hour} quality={quality} />
+      {outdoors && scene !== 'chamundi' && (
+        <>
+          <Ground scene={scene} />
+          <City night={isNight} avoid={cityAvoid[scene]} />
+        </>
+      )}
+      {outdoors && <Hills color={skies[hour].hills} night={noiseFree} y={scene === 'chamundi' ? -74 : 0} />}
       {scene === 'palace' && <><Palace night={isNight} gold={gold} onDiscover={onDiscover} /><PalaceGrounds night={isNight} /></>}
       {scene === 'savari' && <Suspense fallback={null}><Savari active={procession} replayKey={replayKey} onDiscover={onDiscover} night={isNight} gold={gold} /></Suspense>}
       {scene === 'village' && <Suspense fallback={null}><Village onDiscover={onDiscover} night={isNight} /></Suspense>}
       {scene === 'exhibition' && <Suspense fallback={null}><Exhibition onDiscover={onDiscover} night={isNight} /></Suspense>}
       {scene === 'parade' && <Suspense fallback={null}><Parade active={parade} replayKey={replayKey} onDiscover={onDiscover} /></Suspense>}
-      <OrbitControls makeDefault enableDamping dampingFactor={0.08} minDistance={3} maxDistance={aerial ? views[scene].max * 1.3 : views[scene].max} maxPolarAngle={Math.PI / 2.06} enablePan />
-      <CameraRig scene={scene} aerial={aerial} hero={hero} />
-      <KeyboardWalk enabled={!aerial && !hero} scene={scene} />
+      {scene === 'durbar' && <Suspense fallback={null}><DurbarHall onDiscover={onDiscover} night={isNight} /></Suspense>}
+      {scene === 'chamundi' && <Suspense fallback={null}><ChamundiHill onDiscover={onDiscover} night={isNight} /></Suspense>}
+      <OrbitControls makeDefault enabled={aerial && !immersive} enableDamping dampingFactor={0.08} minDistance={3} maxDistance={views[scene].max * 1.3} maxPolarAngle={Math.PI / 2.06} enablePan />
+      <CameraRig scene={scene} aerial={aerial} hero={hero} immersive={immersive} />
+      <FirstPerson scene={scene} enabled={immersive} />
+      <InteractionSystem enabled={immersive} />
+      <HeldItem />
+      <PetalThrower enabled={immersive} />
       <PostFX quality={quality} night={isNight} />
     </>
   );

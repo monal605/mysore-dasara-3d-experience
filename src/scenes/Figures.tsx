@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { useGLTF } from '@react-three/drei';
+import { game } from '../systems/GameState';
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { getSceneTextures } from '../systems/TextureSystem';
@@ -85,7 +86,7 @@ function Howdah() {
   );
 }
 
-export function Elephant({ active, replayKey }: { active: boolean; replayKey: number }) {
+export function Elephant({ active, replayKey, feedKey = 0 }: { active: boolean; replayKey: number; feedKey?: number }) {
   const { scene, animations } = useGLTF(ELEPHANT);
   const model = useMemo(() => {
     const c = cloneSkinned(scene);
@@ -121,8 +122,19 @@ export function Elephant({ active, replayKey }: { active: boolean; replayKey: nu
   const head = useMemo(() => model.getObjectByName('head'), [model]);
   const rest = useRef<{ spine: number; head: number } | null>(null);
   const v = useMemo(() => new THREE.Vector3(), []);
-  useFrame((_, delta) => {
+  // Offered food, the elephant curls its trunk up for a moment before settling back.
+  const trunkBones = useMemo(() => [1, 2, 3, 4, 5].map((i) => model.getObjectByName(`trunk${i}`)).filter(Boolean) as THREE.Object3D[], [model]);
+  const feedStart = useRef(-100);
+  const clockNow = useRef(0);
+  useEffect(() => { if (feedKey) feedStart.current = clockNow.current; }, [feedKey]);
+  useFrame(({ clock }, delta) => {
+    clockNow.current = clock.elapsedTime;
     mixer.update(Math.min(delta, 0.05));
+    const age = clock.elapsedTime - feedStart.current;
+    if (age < 3.6) {
+      const env = Math.sin(Math.min(1, age / 3.6) * Math.PI);
+      trunkBones.forEach((b, i) => b.rotateX(env * (0.22 + i * 0.09)));
+    }
     if (!spine || !head || !saddle.current || !face.current) return;
     const parent = saddle.current.parent;
     if (!parent) return;
@@ -138,6 +150,7 @@ export function Elephant({ active, replayKey }: { active: boolean; replayKey: nu
       <group ref={saddle}>
         <mesh geometry={drape} material={cloth} position={[-0.05, 2.64, 0]} castShadow receiveShadow />
         <group position={[-0.05, 3.88, 0]}><Howdah /></group>
+        <object3D ref={(o) => { if (o) game.anchors.howdah = o; }} position={[0.12, 5.02, 0]} />
         <mesh material={goldMaterial()} position={[1.35, 2.4, 0]} rotation={[0, Math.PI / 2, 0.35]} scale={[1.02, 1.28, 1]}><torusGeometry args={[0.95, 0.04, 8, 48]} /></mesh>
         {Array.from({ length: 7 }, (_, i) => (
           <mesh key={i} material={goldMaterial()} position={[1.42 + Math.abs(i - 3) * 0.02, 1.52 + Math.abs(i - 3) * 0.15, (i - 3) * 0.26]}><sphereGeometry args={[0.07, 10, 8]} /></mesh>
@@ -208,7 +221,7 @@ export function Person({ colors, role = 'idle', active = false, phase = 0, seate
     const legs = active ? 'Walk_Formal_Loop' : 'Idle_Loop';
     let clip: THREE.AnimationClip;
     if (seated) clip = requireClip(animations, 'Sitting_Idle_Loop');
-    else if (role === 'dancer') clip = requireClip(animations, 'Dance_Loop');
+    else if (role === 'dancer') clip = requireClip(animations, active ? 'Dance_Loop' : 'Idle_Loop');
     else if (role === 'torch' || role === 'flag') clip = blendClip(animations, legs, 'Idle_Torch_Loop');
     else if (role === 'drummer') clip = blendClip(animations, legs, 'Driving_Loop');
     else clip = requireClip(animations, legs);
@@ -302,7 +315,7 @@ function crowdGeometry(scene: THREE.Group, name: string) {
 }
 
 /** Instanced spectators: low-poly posed figures with per-instance clothing, skin and hair colours. */
-export function Crowd({ spots, seed = 3 }: { spots: { x0: number; x1: number; z: number; rows: number; facing: number }[]; seed?: number }) {
+export function Crowd({ spots, seed = 3 }: { spots: { x0: number; x1: number; z: number; rows: number; facing: number; scatter?: number }[]; seed?: number }) {
   const male = useGLTF(CROWD_MALE);
   const female = useGLTF(CROWD_FEMALE);
   const geos = useMemo(() => ({
@@ -325,12 +338,13 @@ export function Crowd({ spots, seed = 3 }: { spots: { x0: number; x1: number; z:
     const out: Record<'mCloth' | 'mSkin' | 'mHair' | 'fCloth' | 'fSkin' | 'fHair', Item[]> = { mCloth: [], mSkin: [], mHair: [], fCloth: [], fSkin: [], fHair: [] };
     for (const spot of spots) {
       for (let row = 0; row < spot.rows; row++) {
-        for (let x = spot.x0; x < spot.x1; x += 0.52 + r() * 0.26) {
+        for (let x = spot.x0; x < spot.x1; x += 0.52 + r() * (0.26 + (spot.scatter ?? 0) * 1.5)) {
           const female = r() < 0.45;
           const k = (0.88 + r() * 0.12) * (r() < 0.08 ? 0.72 : 1);
-          const p = new THREE.Vector3(x + (r() - 0.5) * 0.2, 0, spot.z + spot.facing * -row * 0.65 + (r() - 0.5) * 0.18);
+          const loose = spot.scatter ?? 0;
+          const p = new THREE.Vector3(x + (r() - 0.5) * (0.2 + loose), 0, spot.z + spot.facing * -row * 0.65 + (r() - 0.5) * (0.18 + loose * 2));
           // Figures are modelled facing +z, so facing +1 looks along +z and -1 along -z.
-          const rot = new THREE.Euler(0, (spot.facing > 0 ? 0 : Math.PI) + (r() - 0.5) * 0.9, 0);
+          const rot = new THREE.Euler(0, (spot.facing > 0 ? 0 : Math.PI) + (r() - 0.5) * (0.9 + loose * 1.6), 0);
           const s = new THREE.Vector3(k, k, k);
           const g = female ? 'f' : 'm';
           out[`${g}Cloth`].push({ p, r: rot, s, c: palette[Math.floor(r() * palette.length)] });

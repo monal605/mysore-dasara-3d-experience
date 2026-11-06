@@ -1,27 +1,8 @@
-import { useLayoutEffect, useMemo, type PropsWithChildren } from 'react';
+import { useLayoutEffect, useMemo } from 'react';
 import * as THREE from 'three';
 
-export type SceneId = 'palace' | 'savari' | 'village' | 'exhibition' | 'parade';
+export type SceneId = 'palace' | 'savari' | 'village' | 'exhibition' | 'parade' | 'durbar' | 'chamundi';
 export type Discovery = { title: string; text: string };
-
-type ClickableProps = PropsWithChildren<{
-  title: string; text: string; onDiscover: (d: Discovery) => void;
-  position?: [number, number, number]; rotation?: [number, number, number]; scale?: number | [number, number, number];
-}>;
-
-/** Wraps a group so clicking it opens a field note; shows a pointer cursor on hover. */
-export function Clickable({ children, title, text, onDiscover, ...props }: ClickableProps) {
-  return (
-    <group
-      {...props}
-      onClick={(e) => { e.stopPropagation(); onDiscover({ title, text }); }}
-      onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer'; }}
-      onPointerOut={() => { document.body.style.cursor = 'auto'; }}
-    >
-      {children}
-    </group>
-  );
-}
 
 /** Spot light with its own target object, so it can aim at an arbitrary point. */
 export function AimedSpot({ position, target, ...props }: { position: [number, number, number]; target: [number, number, number]; angle?: number; penumbra?: number; intensity?: number; distance?: number; color?: string; castShadow?: boolean }) {

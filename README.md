@@ -1,6 +1,6 @@
 # Mysore Dasara: An Interactive Cultural Experience
 
-A browser based 3D cultural exploration built with React 19, Vite, TypeScript, Three.js and React Three Fiber. Most models and all surface textures are generated procedurally in code, the elephant is an original model built by a Blender script, and the human figures are built in Blender from CC0 base models and animation clips (see [Credits](#credits)). The scenes are rendered with a physically based pipeline: soft shadow maps, image-based lighting, ambient occlusion, HDR bloom and filmic tone mapping.
+A first-person 3D cultural experience for the browser, built with React 19, Vite, TypeScript, Three.js and React Three Fiber. Most models and all surface textures are generated procedurally in code, the elephant is an original model built by a Blender script, and the human figures are built in Blender from CC0 base models and animation clips (see [Credits](#credits)). The scenes are rendered with a physically based pipeline: soft shadow maps, image-based lighting, ambient occlusion, HDR bloom and filmic tone mapping.
 
 ## Run locally
 
@@ -11,33 +11,58 @@ npm run dev
 
 Open the local URL printed by Vite. Use `npm run build` to produce the static site in `dist/`, or `npm run preview` to preview that build.
 
-## Explore
+## How it plays
 
-- **Royal Palace:** architectural facade, clickable arcades, customizable accent lighting, day/night change and aerial view.
-- **Jamboo Savari:** walking-leg elephant animation, moving route, animated performers, start/pause/replay controls and a clickable cultural note.
-- **Cultural Heritage Village:** clickable Yakshagana, instruments and folk arts pavilions.
-- **Dasara Exhibition:** seven clickable simulated stalls, a rotating amusement ride and a discovery trail.
-- **Torchlight Parade:** animated light formation and point-based fireworks with start/pause/replay and a cultural field note.
+You walk through the festival in first person. Click to capture the mouse, then:
 
-Drag to orbit, scroll to zoom, and use WASD for basic movement. Press `V` for aerial exploration, `E` to collect the open field note, and `Esc` to open settings. Sound is a quiet, original Web Audio drone and short melodic sequence. It uses no recordings and starts only after the user turns sound on and interacts with the page. Graphics quality changes pixel density and turns shadows off at Low quality. Keyboard movement is bounded and checks simple collision regions around major structures.
+| Input | Action |
+| --- | --- |
+| Mouse | Look around (dragging also works) |
+| `W` `A` `S` `D` | Walk, hold `Shift` to run, `Space` to jump |
+| `E` or click | Use whatever the crosshair is on |
+| `Q` | Throw marigold petals |
+| `G` | Set down what you are carrying |
+| `F` | Fly like Garuda (`Space` up, `C` down) |
+| `T` | Change the hour: dawn, midday, dusk, night |
+| `V` | Aerial view |
+| `X` | Close a field note |
+| `Esc` | Release the mouse and show the menu |
 
-In a scene, use the camera icon in the top bar to save a 1920×1080 PNG of the current 3D view. Example captures for all five environments are in `screenshots/`.
+## Places and what you can do
+
+- **The Royal Palace:** throw the switchboard's levers to light the arcades, domes and floodlights, each running along its outline; change the lighting colour; ring the bell; open the fountain valve; climb the steps and walk through the great arch.
+- **The Durbar Hall:** a walk-in hall with wall switches for each chandelier, the skylight shutters and a throne spotlight. Sit on the throne.
+- **Jamboo Savari:** signal the drummers to march, offer the elephant sugarcane, climb into the howdah and ride the road past shops and crowds to the clock tower. Each street lamp has its own switch.
+- **Cultural Heritage Village:** light each veranda's oil lamp, play three drums, draw water from the well and cue a Yakshagana performer.
+- **Dasara Exhibition:** start and stop the giant wheel and its lights, ride a gondola, work each stall's pull cord and carry a lantern through the fair.
+- **Torchlight Parade:** take a torch from the rack, carry it to the cauldron to begin the parade, and fire the mortars yourself.
+- **Chamundi Hill:** light the nine lamps of Navaratri above the city. Each tells part of the Mahishasura legend; the ninth brings on the night, a mandala across the sky and rising lanterns.
+
+Stone gateways walk you from one place to the next. Reading a field note adds it to your stories. Sound is generated live with positioned sources, so headphones let you hear where a drum or firework is.
+
+In the aerial view, the camera icon saves a PNG of the current view. Captures of all seven environments are in `screenshots/`.
 
 ## Architecture
 
 ```text
 src/
   App.tsx                      Landing, scene selection, HUD, controls and settings
-  scenes/World.tsx             Canvas, sky, sun/moon, IBL, fog, post-processing, camera rig, WASD walk
+  scenes/World.tsx             Canvas, time of day, sky, lights, fog, post-processing, scene switching
+  scenes/Player.tsx            First-person controller, riding, flight, carried objects, petals
+  scenes/Interaction.tsx       Crosshair targeting, interactable objects, switches and levers
+  scenes/Backdrop.tsx          Distant hills, instanced city, gateways between scenes
+  scenes/Durbar.tsx            Walk-in hall with working switches and the throne
+  scenes/Chamundi.tsx          Hilltop, temple gateway, nine lamps, sky mandala and lanterns
   scenes/Palace.tsx            Indo-Saracenic palace: arcades, onion domes, chhatris, bulb illumination
   scenes/Environments.tsx      Jamboo Savari, heritage village, exhibition grounds, torchlight parade
   scenes/Figures.tsx           Loads the glTF elephant, performers and instanced crowds; howdah and props
   scenes/Nature.tsx            Trees (foliage cards), coconut palms, hedges
   scenes/geometry.ts           Geometry builders: cusped arches, onion-dome lathe, hip roof, tapered tubes
-  scenes/shared.tsx            Clickable landmarks, aimed spot lights, instancing helper
+  scenes/shared.tsx            Shared types, aimed spot lights, instancing helper
   systems/TextureSystem.ts     Procedural fBm textures: masonry, plaster, grass, earth, tiles, hide, cloth
-  systems/AudioSystem.ts       User initiated generated ambience
-  systems/CollisionSystem.ts   Scene footprints for keyboard movement
+  systems/GameState.ts         State shared by the 3D world and the HUD
+  systems/AudioSystem.ts       Generated soundscape with spatial one-shots and rhythm loops
+  systems/CollisionSystem.ts   Bounds, solid shapes, platforms, ramps and moving obstacles
   styles.css                   Responsive cultural-exhibition design system
 public/models/                 glTF models: elephant, person, crowd_male, crowd_female
 tools/blender/                 Python scripts that build the models in Blender
@@ -62,9 +87,9 @@ blender --background --factory-startup --python tools/blender/build_people.py --
 
 | VR principle | Implemented features |
 | --- | --- |
-| Immersion | Real-time 3D environments, orbit camera, atmospheric fog, day/night lighting, palace illumination, optional ambient audio |
-| Interaction | Trackpad camera controls, WASD movement, clickable landmarks, cultural notes, discovery trail, event controls and lighting settings |
-| Imagination | Aerial exploration, festival scene switching, controllable procession/parade states and customizable palace colours |
+| Immersion | Eye-level first-person view with mouse-look, head bob and footsteps that vary by surface; climbable steps and collision; riding the howdah, giant wheel and throne from their own point of view; carrying a torch or lantern that lights the world; spatial generated sound; chrome-free HUD while exploring |
+| Interaction | Crosshair targeting of about 70 operable objects: wall switches, levers, street lamps, oil lamps, drums, a bell, a well, a fountain, mortars, a torch-and-cauldron chain and the procession itself; objects animate, sound and change the world in response |
+| Imagination | Flying like Garuda; changing the hour; walking into a palace hall; connected places with a city and hills beyond them; lighting the nine lamps of a legend, which answers with a mandala in the sky |
 
 ## Computer graphics concepts
 
@@ -79,7 +104,8 @@ blender --background --factory-startup --python tools/blender/build_people.py --
 | Digital content pipeline | Blender scripts fuse primitives with a voxel remesh, decimate to a game-ready mesh, bake a procedural hide shader from the dense mesh to colour and normal maps, weight the skin to a skeleton and export glTF |
 | Skeletal animation | Rigged glTF characters played through an animation mixer with crossfades; per-bone clip blending lets a figure walk with its legs while its arms hold a torch or drum; an original elephant walk and idle keyframed by script (lateral-sequence gait, knee flexion, trunk, ears, tail) |
 | Other animation | Ping-pong procession route; rotating giant wheel and torch ring; flickering flames; particle fireworks with gravity and fade |
-| Interaction | Ray-cast object picking for field notes, orbit/zoom camera, WASD walking that moves camera and orbit target together, collision footprints |
+| Interaction | Per-frame ray casting from the view centre against invisible proxy boxes, per-axis collision sliding, step-height climbing, moving-obstacle push-out, and attaching the camera to moving anchors for rides |
+| Audio | Web Audio synthesis (no recordings) with HRTF panning, distance roll-off and a listener that follows the player |
 
 Graphics quality: **Low** disables shadows and post-processing; **Medium** uses half-resolution ambient occlusion and 2048² shadows; **High** uses full-resolution ambient occlusion, 4096² shadows and up to 2× pixel density.
 
@@ -95,4 +121,4 @@ Graphics quality: **Low** disables shadows and post-processing; **Medium** uses 
 
 ## Project notes
 
-All scenes are original interpretations for an academic demonstration, not surveyed or photogrammetric replicas; the palace is inspired by the composition of Mysore Palace rather than measured from it. Audio is generated, not recorded. Performance has not been benchmarked on the target MacBook Air. The heaviest view, Jamboo Savari, draws about 1 million triangles per frame including the shadow pass; if the frame rate is low, choose **Low** or **Medium** in Settings.
+All scenes are original interpretations for an academic demonstration, not surveyed or photogrammetric replicas; the palace, hall and temple gateway are inspired by the real places rather than measured from them, and the legend is retold in brief. Audio is generated, not recorded. Performance has not been benchmarked on the target MacBook Air. The heaviest view, Jamboo Savari, draws about 1.2 million triangles in about 1,200 draw calls per frame, including the shadow pass; if the frame rate is low, choose **Low** or **Medium** in Settings.

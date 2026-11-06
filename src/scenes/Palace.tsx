@@ -1,8 +1,13 @@
-import { createContext, useContext, useLayoutEffect, useMemo, useRef } from 'react';
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { getSceneTextures } from '../systems/TextureSystem';
 import { arcadeGeometry, archCentres, archOutline, finialProfile, onionProfile, worldBox } from './geometry';
-import { AimedSpot, Clickable, type Discovery } from './shared';
+import { game, useGame } from '../systems/GameState';
+import { sound } from '../systems/AudioSystem';
+import { Clickable, Interactable, Lever } from './Interaction';
+import { AimedSpot, type Discovery } from './shared';
+import { Portal } from './Backdrop';
 import { Palm, Hedge, Tree } from './Nature';
 
 /**
@@ -17,16 +22,20 @@ type PalaceMats = {
   stone: THREE.Material; plaster: THREE.Material; marble: THREE.Material; trim: THREE.Material;
   dome: THREE.Material; gilt: THREE.Material; recess: THREE.Material; window: THREE.MeshStandardMaterial;
 };
-type PalaceCtx = { mats: PalaceMats; night: boolean; bulb: THREE.Color };
+type PalaceCtx = { mats: PalaceMats; bulb: THREE.Color };
 const Ctx = createContext<PalaceCtx | null>(null);
 const usePalace = () => useContext(Ctx)!;
 
 const TILE = 3.6;
 
-/** Instanced warm bulbs; HDR colour (> 1) so only they cross the bloom threshold. */
-function Bulbs({ points, size = 0.05 }: { points: THREE.Vector3[]; size?: number }) {
-  const { night, bulb } = usePalace();
+/**
+ * Instanced warm bulbs, with an HDR colour (> 1) so only they cross the bloom threshold. When a circuit
+ * is thrown the instance count sweeps from 0 to all, so the current visibly runs along each outline.
+ */
+function Bulbs({ points, size = 0.05, circuit = 'arcades' }: { points: THREE.Vector3[]; size?: number; circuit?: 'arcades' | 'domes' }) {
+  const { bulb } = usePalace();
   const ref = useRef<THREE.InstancedMesh>(null);
+  const shown = useRef(0);
   useLayoutEffect(() => {
     const mesh = ref.current;
     if (!mesh) return;
@@ -35,9 +44,18 @@ function Bulbs({ points, size = 0.05 }: { points: THREE.Vector3[]; size?: number
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
   }, [points]);
+  useFrame((_, delta) => {
+    const mesh = ref.current;
+    if (!mesh) return;
+    const target = game.get().lights[circuit] ? points.length : 0;
+    const rate = (points.length / 1.5) * Math.min(delta, 0.05);
+    shown.current = target > shown.current ? Math.min(target, shown.current + rate) : Math.max(target, shown.current - rate * 2);
+    mesh.count = Math.floor(shown.current);
+    mesh.visible = mesh.count > 0;
+  });
   if (!points.length) return null;
   return (
-    <instancedMesh ref={ref} args={[undefined, undefined, points.length]} visible={night} frustumCulled={false}>
+    <instancedMesh ref={ref} args={[undefined, undefined, points.length]} frustumCulled={false}>
       <sphereGeometry args={[size, 6, 4]} />
       <meshBasicMaterial color={bulb} toneMapped={false} />
     </instancedMesh>
@@ -133,7 +151,7 @@ function OnionDome({ radius, height, material, drum = 0.6, ribs = 12 }: { radius
       </mesh>
       <mesh geometry={lathe} material={material} position={[0, drum, 0]} castShadow />
       <mesh geometry={finial} material={mats.gilt} position={[0, drum + height * 0.96, 0]} castShadow />
-      <Bulbs points={bulbs} size={0.045} />
+      <Bulbs points={bulbs} size={0.045} circuit="domes" />
     </group>
   );
 }
@@ -309,6 +327,7 @@ function Plinth() {
 }
 
 export function Palace({ night, gold, onDiscover }: { night: boolean; gold: string; onDiscover: (d: Discovery) => void }) {
+  const arcades = useGame((g) => g.lights.arcades);
   const tex = getSceneTextures();
   const mats = useMemo<PalaceMats>(() => ({
     stone: new THREE.MeshStandardMaterial({ map: tex.stone.map, bumpMap: tex.stone.bump, bumpScale: 3, color: '#e6dccb', roughness: 0.86 }),
@@ -322,12 +341,12 @@ export function Palace({ night, gold, onDiscover }: { night: boolean; gold: stri
   }), [tex, gold]);
   // Night: interior arcades glow warm; the trims pick up the accent colour.
   useLayoutEffect(() => {
-    mats.window.emissiveIntensity = night ? 0.22 : 0;
-    mats.window.color.set(night ? '#4a3420' : '#2c221a');
-  }, [night, mats]);
+    mats.window.emissiveIntensity = arcades ? 0.22 : 0;
+    mats.window.color.set(arcades ? '#4a3420' : night ? '#191512' : '#2c221a');
+  }, [arcades, night, mats]);
   useLayoutEffect(() => () => Object.values(mats).forEach((m) => m.dispose()), [mats]);
   const bulb = useMemo(() => new THREE.Color(gold).lerp(new THREE.Color('#ffd79a'), 0.55).multiplyScalar(5), [gold]);
-  const ctx = useMemo(() => ({ mats, night, bulb }), [mats, night, bulb]);
+  const ctx = useMemo(() => ({ mats, bulb }), [mats, bulb]);
   return (
     <Ctx.Provider value={ctx}>
       <group position={[0, 0, -2]}>
@@ -346,32 +365,139 @@ export function Palace({ night, gold, onDiscover }: { night: boolean; gold: stri
           <group key={x} position={[x, 11.25, 4.3]}><Chhatri size={0.55} /></group>
         ))}
         {/* Discoverable landmarks */}
-        <Clickable position={[0, 3.2, 6.4]} title="The central durbar hall" text="The projecting central block, with its three great cusped arches and tall gilded tower, anchors the composition. Mysore Palace (completed 1912, architect Henry Irwin) blends Hindu, Rajput, Mughal and Gothic elements in the Indo-Saracenic style." onDiscover={onDiscover}>
-          <mesh visible={false}><boxGeometry args={[11, 5, 0.6]} /></mesh>
-        </Clickable>
-        <Clickable position={[-11, 3.6, 4.8]} title="Palace arcade" text="Each wing is fronted by a deep arcade of cusped (multifoil) arches on paired marble columns, giving a rhythm of light and shadow along the facade." onDiscover={onDiscover}>
-          <mesh visible={false}><boxGeometry args={[10.6, 5, 0.8]} /></mesh>
-        </Clickable>
-        <Clickable position={[0, 21, -1]} title="The gilded dome" text="The tallest tower carries a gilded onion dome. During Dasara the palace is outlined by tens of thousands of bulbs, switched on together each evening." onDiscover={onDiscover}>
-          <mesh visible={false}><sphereGeometry args={[2.6, 12, 8]} /></mesh>
-        </Clickable>
-        <Clickable position={[18.6, 15, 1.2]} title="Rose-domed towers" text="Corner towers rise in arcaded tiers to domes faced in deep pink, ringed by small open pavilions called chhatris." onDiscover={onDiscover}>
-          <mesh visible={false}><boxGeometry args={[5, 6, 5]} /></mesh>
-        </Clickable>
+        <Clickable position={[0, 3.2, 6.4]} title="The central durbar hall" text="The projecting central block, with its three great cusped arches and tall gilded tower, anchors the composition. Mysore Palace (completed 1912, architect Henry Irwin) blends Hindu, Rajput, Mughal and Gothic elements in the Indo-Saracenic style." onDiscover={onDiscover} hit={[11, 5, 0.6]} range={12} />
+        <Clickable position={[-11, 3.6, 4.8]} title="Palace arcade" text="Each wing is fronted by a deep arcade of cusped (multifoil) arches on paired marble columns, giving a rhythm of light and shadow along the facade." onDiscover={onDiscover} hit={[10.6, 5, 0.8]} range={10} />
+        <Clickable position={[0, 21, -1]} title="The gilded dome" text="The tallest tower carries a gilded onion dome. During Dasara the palace is outlined by tens of thousands of bulbs, switched on together each evening." onDiscover={onDiscover} hit={[5, 5, 5]} range={60} />
+        <Clickable position={[18.6, 15, 1.2]} title="Rose-domed towers" text="Corner towers rise in arcaded tiers to domes faced in deep pink, ringed by small open pavilions called chhatris." onDiscover={onDiscover} hit={[5, 6, 5]} range={45} />
       </group>
     </Ctx.Provider>
   );
 }
 
-/** Landscaped forecourt: paving, lawns, hedges, palms and floodlights. */
+/** Hand-operated fountain: a pool of ballistic water droplets recycled as points. */
+function Fountain({ position }: { position: [number, number, number] }) {
+  const [on, setOn] = useState(false);
+  const points = useRef<THREE.Points>(null);
+  const count = 420;
+  const data = useMemo(() => ({ pos: new Float32Array(count * 3).fill(-50), vel: new Float32Array(count * 3), head: { i: 0 } }), []);
+  const wheel = useRef<THREE.Group>(null);
+  const tex = getSceneTextures();
+  useFrame(({ clock }, delta) => {
+    const dt = Math.min(delta, 0.05);
+    const { pos, vel, head } = data;
+    if (on) {
+      for (let n = 0; n < 7; n++) {
+        const i = head.i++ % count;
+        const jet = n % 7 === 0;
+        const a = clock.elapsedTime * 2.4 + n * 0.9;
+        const spread = jet ? 0.12 : 1.05;
+        pos[i * 3] = Math.cos(a) * spread * 0.32;
+        pos[i * 3 + 1] = 1.05;
+        pos[i * 3 + 2] = Math.sin(a) * spread * 0.32;
+        vel[i * 3] = Math.cos(a) * spread;
+        vel[i * 3 + 1] = jet ? 7.2 : 4.4;
+        vel[i * 3 + 2] = Math.sin(a) * spread;
+      }
+    }
+    for (let i = 0; i < count; i++) {
+      if (pos[i * 3 + 1] < -20) continue;
+      vel[i * 3 + 1] -= 9.8 * dt;
+      pos[i * 3] += vel[i * 3] * dt;
+      pos[i * 3 + 1] += vel[i * 3 + 1] * dt;
+      pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
+      if (pos[i * 3 + 1] < 0.42) pos[i * 3 + 1] = -50;
+    }
+    if (points.current) (points.current.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    if (wheel.current) wheel.current.rotation.z += ((on ? 3.2 : 0) - wheel.current.rotation.z) * Math.min(1, dt * 4);
+  });
+  return (
+    <group position={position}>
+      <mesh position={[0, 0.3, 0]} castShadow receiveShadow><cylinderGeometry args={[2.1, 2.25, 0.6, 40]} /><meshStandardMaterial color="#b2a896" roughness={0.85} /></mesh>
+      <mesh position={[0, 0.5, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[1.95, 40]} /><meshStandardMaterial color="#3a6275" metalness={0.5} roughness={0.14} /></mesh>
+      <mesh position={[0, 0.8, 0]} castShadow><cylinderGeometry args={[0.13, 0.26, 0.7, 16]} /><meshStandardMaterial color="#b2a896" roughness={0.8} /></mesh>
+      <mesh position={[0, 1.15, 0]} castShadow><cylinderGeometry args={[0.46, 0.14, 0.12, 20]} /><meshStandardMaterial color="#b2a896" roughness={0.8} /></mesh>
+      <points ref={points} frustumCulled={false}>
+        <bufferGeometry><bufferAttribute attach="attributes-position" args={[data.pos, 3]} /></bufferGeometry>
+        <pointsMaterial size={0.075} map={tex.glow} color="#d9efff" transparent opacity={0.9} depthWrite={false} sizeAttenuation />
+      </points>
+      <Interactable label={on ? 'Close the fountain valve' : 'Open the fountain valve'} hit={[0.7, 1.1, 0.7]} hitAt={[0, 0.5, 0]} range={3.2} position={[0, 0, 2.62]} onUse={() => {
+        setOn((v) => !v);
+        sound.splash([position[0], 1, position[2]]);
+      }}>
+        <mesh position={[0, 0.4, 0]} castShadow><cylinderGeometry args={[0.05, 0.07, 0.8, 8]} /><meshStandardMaterial color="#39372f" metalness={0.6} roughness={0.5} /></mesh>
+        <group ref={wheel} position={[0, 0.82, 0]} rotation={[0, 0, 0]}>
+          <mesh rotation={[0, 0, 0]}><torusGeometry args={[0.18, 0.02, 6, 20]} /><meshStandardMaterial color="#a3242f" roughness={0.4} metalness={0.3} /></mesh>
+          <mesh rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.012, 0.012, 0.36, 6]} /><meshStandardMaterial color="#a3242f" /></mesh>
+          <mesh><cylinderGeometry args={[0.012, 0.012, 0.36, 6]} /><meshStandardMaterial color="#a3242f" /></mesh>
+        </group>
+      </Interactable>
+    </group>
+  );
+}
+
+/** A bell hung in a stone frame. It swings when rung, and you hear it from where it hangs. */
+function TempleBell({ position }: { position: [number, number, number] }) {
+  const swing = useRef<THREE.Group>(null);
+  const energy = useRef(0);
+  const bell = useMemo(() => new THREE.LatheGeometry([[0.0001, 0.62], [0.12, 0.6], [0.2, 0.42], [0.25, 0.14], [0.36, 0], [0.33, 0.01], [0.21, 0.13], [0.0001, 0.2]].map(([a, b]) => new THREE.Vector2(a, b)), 28), []);
+  useFrame(({ clock }, delta) => {
+    energy.current *= Math.exp(-delta * 0.9);
+    if (swing.current) swing.current.rotation.x = Math.sin(clock.elapsedTime * 5.2) * energy.current * 0.34;
+  });
+  return (
+    <group position={position}>
+      {[-1, 1].map((s) => <mesh key={s} position={[s * 0.78, 1.5, 0]} castShadow><boxGeometry args={[0.28, 3, 0.28]} /><meshStandardMaterial color="#a89d8a" roughness={0.88} /></mesh>)}
+      <mesh position={[0, 3.04, 0]} castShadow><boxGeometry args={[2, 0.26, 0.4]} /><meshStandardMaterial color="#a89d8a" roughness={0.88} /></mesh>
+      <Interactable label="Ring the palace bell" hit={[1.3, 1.5, 1.2]} hitAt={[0, 2.1, 0]} range={3.6} onUse={() => {
+        energy.current = 1;
+        sound.bell([position[0], 2.4, position[2]]);
+      }}>
+        <group ref={swing} position={[0, 2.92, 0]}>
+          <mesh geometry={bell} position={[0, -0.96, 0]} castShadow><meshStandardMaterial color="#c49a4a" metalness={1} roughness={0.32} side={THREE.DoubleSide} /></mesh>
+          <mesh position={[0, -0.34, 0]}><cylinderGeometry args={[0.018, 0.018, 0.1, 6]} /><meshStandardMaterial color="#3a3026" /></mesh>
+          <mesh position={[0, -0.96, 0]}><sphereGeometry args={[0.055, 10, 8]} /><meshStandardMaterial color="#3a3026" metalness={0.6} /></mesh>
+        </group>
+      </Interactable>
+    </group>
+  );
+}
+
+/** The electrician's switchboard: separate circuits for the arcades, domes and floodlights. */
+function Switchboard({ position }: { position: [number, number, number] }) {
+  const lights = useGame((g) => g.lights);
+  const flip = (circuit: keyof typeof lights, name: string) => {
+    const on = !game.get().lights[circuit];
+    game.set({ lights: { ...game.get().lights, [circuit]: on } });
+    game.toast(`${name} ${on ? 'on' : 'off'}.`, 1800);
+  };
+  return (
+    <group position={position}>
+      <mesh position={[0, 1.25, -0.28]} castShadow receiveShadow><boxGeometry args={[3.5, 2.5, 0.18]} /><meshStandardMaterial color="#51392a" roughness={0.65} /></mesh>
+      <mesh position={[0, 2.62, -0.28]} castShadow><boxGeometry args={[3.8, 0.24, 0.5]} /><meshStandardMaterial color="#3e2a1e" roughness={0.7} /></mesh>
+      <mesh position={[0, 0.25, 0]} castShadow receiveShadow><boxGeometry args={[3.4, 0.5, 0.8]} /><meshStandardMaterial color="#6b5a48" roughness={0.85} /></mesh>
+      {/* A hooded work lamp, so the board can be found in the dark */}
+      <mesh position={[0, 2.5, 0.02]} castShadow><boxGeometry args={[0.9, 0.06, 0.32]} /><meshStandardMaterial color="#2a2a2c" metalness={0.6} roughness={0.5} /></mesh>
+      <mesh position={[0, 2.44, 0.02]}><boxGeometry args={[0.7, 0.05, 0.14]} /><meshBasicMaterial color={new THREE.Color(4.5, 3.6, 2.2)} toneMapped={false} /></mesh>
+      <pointLight position={[0, 2.2, 0.55]} color="#ffdcaa" intensity={7} distance={7} decay={1.8} />
+      <Lever position={[-1.2, 0.5, 0]} on={lights.arcades} label={lights.arcades ? 'Switch off the arcade lights' : 'Switch on the arcade lights'} onToggle={() => flip('arcades', 'Arcade lights')} />
+      <Lever position={[-0.4, 0.5, 0]} on={lights.domes} label={lights.domes ? 'Switch off the dome lights' : 'Switch on the dome lights'} onToggle={() => flip('domes', 'Dome lights')} tint="#c79a2c" />
+      <Lever position={[0.4, 0.5, 0]} on={lights.flood} label={lights.flood ? 'Switch off the floodlights' : 'Switch on the floodlights'} onToggle={() => flip('flood', 'Floodlights')} tint="#2d6a8a" />
+      <Lever position={[1.2, 0.5, 0]} on={false} label="Change the lighting colour" onToggle={() => game.actions.cycleAccent()} tint="#7a3f8f" />
+    </group>
+  );
+}
+
+/** Landscaped forecourt: paving, lawns, hedges, palms, floodlights and everything you can operate. */
 export function PalaceGrounds({ night }: { night: boolean }) {
   const tex = getSceneTextures();
-  const paving = useMemo(() => { const m = tex.paving.map.clone(); m.repeat.set(12, 6); m.needsUpdate = true; const b = tex.paving.bump.clone(); b.repeat.set(12, 6); b.needsUpdate = true; return { m, b }; }, [tex]);
+  const lights = useGame((g) => g.lights);
+  const flood = lights.flood;
+  const paving = useMemo(() => { const m = tex.paving.map.clone(); m.repeat.set(16, 10); m.needsUpdate = true; const b = tex.paving.bump.clone(); b.repeat.set(16, 10); b.needsUpdate = true; return { m, b }; }, [tex]);
   const lawn = useMemo(() => { const m = tex.grass.map.clone(); m.repeat.set(6, 4); m.needsUpdate = true; return m; }, [tex]);
   return (
     <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 10]} receiveShadow>
-        <planeGeometry args={[70, 34]} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 18]} receiveShadow>
+        <planeGeometry args={[90, 50]} />
         <meshStandardMaterial map={paving.m} bumpMap={paving.b} bumpScale={1.2} roughness={0.8} color="#d8d2c6" />
       </mesh>
       {[-1, 1].map((s) => (
@@ -383,14 +509,26 @@ export function PalaceGrounds({ night }: { night: boolean }) {
           <Hedge position={[s * 14, 0, 10.3]} length={16} />
           <Hedge position={[s * 14, 0, 19.7]} length={16} />
           {[-6, -2, 2, 6].map((dx) => <Palm key={dx} position={[s * 14 + dx, 0, 15]} seed={dx * 7 + s * 3 + 20} height={7 + ((dx + 6) % 3)} />)}
-          <Tree position={[s * 31, 0, 6]} seed={s + 5} scale={1.4} />
-          <Tree position={[s * 29, 0, -8]} seed={s + 9} scale={1.6} />
-          <Tree position={[s * 33, 0, 16]} seed={s + 13} scale={1.3} />
+          <Tree position={[s * 39, 0, 6]} seed={s + 5} scale={1.4} />
+          <Tree position={[s * 37, 0, -8]} seed={s + 9} scale={1.6} />
+          <Tree position={[s * 42, 0, 26]} seed={s + 13} scale={1.3} />
         </group>
       ))}
-      {night && [-14, 0, 14].map((x) => (
-        <AimedSpot key={x} position={[x, 0.5, 22]} target={[x * 0.8, 9, -2]} angle={0.5} penumbra={0.8} intensity={180} distance={60} color="#ffc98a" />
+      {/* Kept mounted and dimmed rather than removed: changing the light count recompiles every shader. */}
+      {[-14, 0, 14].map((x) => (
+        <AimedSpot key={x} position={[x, 0.5, 22]} target={[x * 0.8, 9, -2]} angle={0.5} penumbra={0.8} intensity={flood ? (night ? 180 : 60) : 0} distance={60} color="#ffc98a" />
       ))}
+      {/* Warm light spilling off the illuminated facade onto the forecourt where you stand */}
+      <pointLight position={[0, 7, 11]} color="#ffbe7c" intensity={(lights.arcades ? 90 : 0) + (lights.domes ? 50 : 0)} distance={46} decay={1.45} />
+      <Switchboard position={[-8, 0, 7.6]} />
+      <TempleBell position={[8, 0, 7.4]} />
+      <Fountain position={[0, 0, 16]} />
+      <Interactable label="Step through the great arch into the Durbar Hall" hit={[2.6, 3.4, 1.2]} hitAt={[0, 1.8, 0]} range={5} position={[0, 1.2, 4.6]} onUse={() => {
+        sound.whoosh();
+        game.actions.travel('durbar');
+      }} />
+      <Portal to="savari" name="Jamboo Savari Route" position={[33, 0, 28]} rotation={-0.7} />
+      <Portal to="village" name="Heritage Village" position={[-33, 0, 28]} rotation={0.7} />
     </group>
   );
 }

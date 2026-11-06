@@ -1,21 +1,45 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { getSceneTextures } from '../systems/TextureSystem';
-import { finialProfile, onionProfile, seeded, taperedTube } from './geometry';
+import { finialProfile, onionProfile, seeded } from './geometry';
 import { useInstances } from './shared';
 
 /**
- * Animated figures: a caparisoned elephant carrying a golden howdah, costumed performers,
- * torch bearers and an instanced crowd. Bodies are built from smooth lathe/tube/ellipsoid
- * forms with jointed limbs (hip → knee) animated procedurally with gait phase offsets.
+ * Animated figures, loaded from glTF models built by tools/blender/:
+ *  - elephant.glb: an original rigged Asian elephant with baked hide maps and Walk/Idle clips
+ *  - person.glb:   a rigged human (CC0 base + animation clips) dressed in a coat, dhoti and peta
+ *  - crowd_*.glb:  static low-poly posed figures, drawn with instancing and tinted per instance
+ * The caparison, howdah and hand-held props stay procedural and follow the skeleton each frame.
  */
 
-const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+const modelUrl = (name: string) => `${import.meta.env.BASE_URL}models/${name}.glb`;
+const ELEPHANT = modelUrl('elephant');
+const PERSON = modelUrl('person');
+const CROWD_MALE = modelUrl('crowd_male');
+const CROWD_FEMALE = modelUrl('crowd_female');
+[ELEPHANT, PERSON, CROWD_MALE, CROWD_FEMALE].forEach((url) => useGLTF.preload(url));
 
 let goldCache: THREE.MeshStandardMaterial | null = null;
 export const goldMaterial = () => (goldCache ??= new THREE.MeshStandardMaterial({ color: '#e8b64e', metalness: 1, roughness: 0.3, emissive: '#d9a640', emissiveIntensity: 0.12 }));
+
+function requireClip(animations: THREE.AnimationClip[], name: string) {
+  const clip = THREE.AnimationClip.findByName(animations, name);
+  if (!clip) throw new Error(`Missing animation clip: ${name}`);
+  return clip;
+}
+
+function prepareSkinned(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const mesh = o as THREE.SkinnedMesh;
+    if (!mesh.isMesh) return;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false; // Skinned bounds come from the rest pose, so culling would pop limbs.
+  });
+}
 
 /** Draped cloth over an ellipsoidal back: angle a from the spine down each flank; v = 1 at the hem. */
 function drapeGeometry(length: number, ry: number, rz: number, maxAngle: number) {
@@ -36,36 +60,6 @@ function drapeGeometry(length: number, ry: number, rz: number, maxAngle: number)
   }
   g.computeVertexNormals();
   return g;
-}
-
-function ElephantLeg({ position, phase, front, active, hide }: { position: [number, number, number]; phase: number; front: boolean; active: boolean; hide: THREE.Material }) {
-  const hip = useRef<THREE.Group>(null);
-  const knee = useRef<THREE.Group>(null);
-  const upper = useMemo(() => new THREE.CylinderGeometry(front ? 0.36 : 0.4, front ? 0.29 : 0.31, 1.1, 28, 4).translate(0, -0.5, 0), [front]);
-  const lower = useMemo(() => new THREE.CylinderGeometry(0.3, 0.33, 0.98, 28, 4).translate(0, -0.47, 0), []);
-  useFrame(({ clock }) => {
-    if (!hip.current || !knee.current) return;
-    if (!active) { hip.current.rotation.z *= 0.9; knee.current.rotation.z *= 0.9; return; }
-    const t = clock.elapsedTime * 1.6 * Math.PI * 2 * 0.32 + phase * Math.PI * 2;
-    const swing = Math.sin(t);
-    hip.current.rotation.z = swing * 0.26;
-    // The knee flexes only while the foot is lifted (forward swing).
-    const lift = Math.max(0, Math.cos(t));
-    knee.current.rotation.z = (front ? -1 : 1) * lift * 0.35;
-  });
-  return (
-    <group ref={hip} position={position}>
-      <mesh geometry={upper} material={hide} castShadow />
-      <group ref={knee} position={[0, -1.0, 0]}>
-        <mesh geometry={lower} material={hide} castShadow />
-        <mesh material={hide} position={[0, -0.98, 0]} castShadow><cylinderGeometry args={[0.36, 0.38, 0.16, 18]} /></mesh>
-        {[-0.5, 0, 0.5].map((a) => (
-          <mesh key={a} position={[Math.cos(a) * 0.33, -1.0, Math.sin(a) * 0.33]}><sphereGeometry args={[0.07, 8, 6]} /><meshStandardMaterial color="#cfc3a8" roughness={0.6} /></mesh>
-        ))}
-        <mesh material={goldMaterial()} position={[0, -0.75, 0]}><torusGeometry args={[0.32, 0.035, 6, 20]} /></mesh>
-      </group>
-    </group>
-  );
 }
 
 /** Golden howdah (ambari): stepped base, pierced balustrade, slender pillars and an onion canopy. */
@@ -92,251 +86,284 @@ function Howdah() {
 }
 
 export function Elephant({ active, replayKey }: { active: boolean; replayKey: number }) {
-  const root = useRef<THREE.Group>(null);
-  const body = useRef<THREE.Group>(null);
-  const trunk = useRef<THREE.Group>(null);
-  const ears = useRef<THREE.Group[]>([]);
-  const tail = useRef<THREE.Group>(null);
-  useEffect(() => { if (root.current) root.current.rotation.set(0, 0, 0); }, [replayKey]);
+  const { scene, animations } = useGLTF(ELEPHANT);
+  const model = useMemo(() => {
+    const c = cloneSkinned(scene);
+    prepareSkinned(c);
+    return c;
+  }, [scene]);
+  const mixer = useMemo(() => new THREE.AnimationMixer(model), [model]);
+  const actions = useMemo(() => ({
+    walk: mixer.clipAction(requireClip(animations, 'Walk')),
+    idle: mixer.clipAction(requireClip(animations, 'Idle')),
+  }), [mixer, animations]);
+  useEffect(() => {
+    const next = active ? actions.walk : actions.idle;
+    const prev = active ? actions.idle : actions.walk;
+    next.reset().fadeIn(0.5).play();
+    prev.fadeOut(0.5);
+  }, [active, actions, replayKey]);
+  useEffect(() => () => { mixer.stopAllAction(); }, [mixer]);
+
   const tex = getSceneTextures();
-  const hide = useMemo(() => {
-    const map = tex.hide.map.clone(); map.repeat.set(3, 3); map.needsUpdate = true;
-    const bump = tex.hide.bump.clone(); bump.repeat.set(3, 3); bump.needsUpdate = true;
-    return new THREE.MeshStandardMaterial({ map, bumpMap: bump, bumpScale: 2.5, color: '#d6cdc4', roughness: 0.9 });
-  }, [tex]);
   const cloth = useMemo(() => new THREE.MeshStandardMaterial({ map: tex.caparison.map, bumpMap: tex.caparison.bump, bumpScale: 2, roughness: 0.75, side: THREE.DoubleSide }), [tex]);
   const drape = useMemo(() => drapeGeometry(2.3, 1.26, 1.1, 2.15), []);
-  const trunkGeo = useMemo(() => taperedTube(new THREE.CatmullRomCurve3([v3(0, 0, 0), v3(0.35, -0.55, 0), v3(0.42, -1.3, 0), v3(0.3, -1.9, 0), v3(0.5, -2.2, 0)]), 40, 0, 0, 16, (t) => 0.4 - t * 0.29), []);
-  const tuskGeo = useMemo(() => taperedTube(new THREE.CatmullRomCurve3([v3(0, 0, 0), v3(0.35, -0.3, 0.05), v3(0.75, -0.25, 0.08), v3(0.95, 0.0, 0.05)]), 16, 0.09, 0.025, 10), []);
-  const tailGeo = useMemo(() => taperedTube(new THREE.CatmullRomCurve3([v3(0, 0, 0), v3(-0.15, -0.5, 0), v3(-0.12, -1.2, 0)]), 12, 0.07, 0.035, 8), []);
   const plate = useMemo(() => {
     const s = new THREE.Shape();
     s.moveTo(0, 0.55); s.quadraticCurveTo(0.5, 0.55, 0.42, 0.1); s.lineTo(0.12, -0.9); s.lineTo(0, -1.15); s.lineTo(-0.12, -0.9); s.lineTo(-0.42, 0.1); s.quadraticCurveTo(-0.5, 0.55, 0, 0.55);
     return new THREE.ExtrudeGeometry(s, { depth: 0.04, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.02, bevelSegments: 2 });
   }, []);
 
-  useFrame(({ clock }) => {
-    const t = clock.elapsedTime;
-    if (body.current) body.current.position.y = active ? Math.sin(t * 1.6 * Math.PI * 2 * 0.32 * 2) * 0.035 : 0;
-    if (trunk.current) { trunk.current.rotation.z = Math.sin(t * 0.9) * 0.1 - 0.05; trunk.current.rotation.y = Math.sin(t * 0.6) * 0.12; }
-    ears.current.forEach((e, i) => { if (e) e.rotation.y = (i ? -1 : 1) * (0.15 + Math.sin(t * 1.3 + i) * 0.12); });
-    if (tail.current) tail.current.rotation.x = Math.sin(t * 1.7) * 0.25;
+  // Regalia rides on the skeleton: it copies the height change of the spine and head bones.
+  const saddle = useRef<THREE.Group>(null);
+  const face = useRef<THREE.Group>(null);
+  const spine = useMemo(() => model.getObjectByName('spine'), [model]);
+  const head = useMemo(() => model.getObjectByName('head'), [model]);
+  const rest = useRef<{ spine: number; head: number } | null>(null);
+  const v = useMemo(() => new THREE.Vector3(), []);
+  useFrame((_, delta) => {
+    mixer.update(Math.min(delta, 0.05));
+    if (!spine || !head || !saddle.current || !face.current) return;
+    const parent = saddle.current.parent;
+    if (!parent) return;
+    const sy = parent.worldToLocal(spine.getWorldPosition(v)).y;
+    const hy = parent.worldToLocal(head.getWorldPosition(v)).y;
+    rest.current ??= { spine: sy, head: hy };
+    saddle.current.position.y = sy - rest.current.spine;
+    face.current.position.y = hy - rest.current.head;
   });
-
-  const legs: { p: [number, number, number]; phase: number; front: boolean }[] = [
-    { p: [1.0, 2.05, 0.5], phase: 0.25, front: true }, { p: [1.0, 2.05, -0.5], phase: 0.75, front: true },
-    { p: [-1.15, 2.05, 0.5], phase: 0.0, front: false }, { p: [-1.15, 2.05, -0.5], phase: 0.5, front: false },
-  ];
   return (
-    <group ref={root}>
-      {legs.map((l, i) => <ElephantLeg key={i} position={l.p} phase={l.phase} front={l.front} active={active} hide={hide} />)}
-      <group ref={body}>
-        <mesh material={hide} position={[0, 2.5, 0]} scale={[1.75, 1.18, 1.0]} castShadow receiveShadow><sphereGeometry args={[1, 40, 28]} /></mesh>
-        <mesh material={hide} position={[-1.05, 2.4, 0]} scale={[0.95, 1.05, 0.95]} castShadow><sphereGeometry args={[1, 32, 24]} /></mesh>
-        <mesh material={hide} position={[0.95, 2.6, 0]} scale={[0.9, 1.1, 0.95]} castShadow><sphereGeometry args={[1, 32, 24]} /></mesh>
-        {/* Head with the twin-domed forehead of an Asian elephant */}
-        <group position={[1.9, 2.95, 0]}>
-          <mesh material={hide} scale={[0.75, 0.9, 0.78]} castShadow><sphereGeometry args={[1, 32, 24]} /></mesh>
-          {[-1, 1].map((s) => <mesh key={s} material={hide} position={[0.2, 0.55, s * 0.24]} scale={[0.5, 0.42, 0.42]} castShadow><sphereGeometry args={[1, 20, 14]} /></mesh>)}
-          {[-1, 1].map((s, i) => (
-            <group key={s} ref={(el) => { if (el) ears.current[i] = el; }} position={[-0.15, 0.15, s * 0.7]}>
-              <mesh material={hide} position={[-0.25, -0.25, s * 0.08]} scale={[0.55, 0.75, 0.07]} castShadow><sphereGeometry args={[1, 20, 14]} /></mesh>
-            </group>
-          ))}
-          {[-1, 1].map((s) => <mesh key={s} position={[0.55, 0.12, s * 0.5]}><sphereGeometry args={[0.055, 10, 8]} /><meshStandardMaterial color="#120d0a" roughness={0.2} /></mesh>)}
-          {[-1, 1].map((s) => <mesh key={s} geometry={tuskGeo} position={[0.45, -0.55, s * 0.32]} scale={[1, 1, s]}><meshStandardMaterial color="#efe6d0" roughness={0.35} /></mesh>)}
-          <group ref={trunk} position={[0.62, -0.35, 0]}>
-            <mesh geometry={trunkGeo} material={hide} castShadow />
-          </group>
-          {/* Gilded face ornament (mukhapatta) */}
-          <mesh geometry={plate} material={goldMaterial()} position={[0.7, 0.3, 0]} rotation={[0, Math.PI / 2, 0]} scale={[0.55, 0.6, 1]} />
-        </group>
-        <mesh material={goldMaterial()} position={[1.35, 2.4, 0]} rotation={[0, 0, Math.PI / 2 - 0.35]}><torusGeometry args={[0.95, 0.05, 8, 40]} /></mesh>
-        {Array.from({ length: 7 }, (_, i) => (
-          <mesh key={i} material={goldMaterial()} position={[1.22 - Math.abs(i - 3) * 0.05, 1.55 + Math.abs(i - 3) * 0.12, (i - 3) * 0.28]}><sphereGeometry args={[0.08, 10, 8]} /></mesh>
-        ))}
-        <group ref={tail} position={[-1.95, 2.6, 0]}><mesh geometry={tailGeo} material={hide} /></group>
-        {/* Caparison and howdah */}
-        <mesh geometry={drape} material={cloth} position={[-0.05, 2.62, 0]} castShadow receiveShadow />
+    <group>
+      <primitive object={model} />
+      <group ref={saddle}>
+        <mesh geometry={drape} material={cloth} position={[-0.05, 2.64, 0]} castShadow receiveShadow />
         <group position={[-0.05, 3.88, 0]}><Howdah /></group>
-        <group position={[1.45, 3.45, 0]} rotation={[0, 0, 0]}>
-          <Person seated colors={{ cloth: '#efe8da', jacket: '#efe8da', turban: '#b4232e' }} />
-        </group>
+        <mesh material={goldMaterial()} position={[1.35, 2.4, 0]} rotation={[0, Math.PI / 2, 0.35]} scale={[1.02, 1.28, 1]}><torusGeometry args={[0.95, 0.04, 8, 48]} /></mesh>
+        {Array.from({ length: 7 }, (_, i) => (
+          <mesh key={i} material={goldMaterial()} position={[1.42 + Math.abs(i - 3) * 0.02, 1.52 + Math.abs(i - 3) * 0.15, (i - 3) * 0.26]}><sphereGeometry args={[0.07, 10, 8]} /></mesh>
+        ))}
+        <group position={[1.78, 3.1, 0]}><Person seated colors={{ cloth: '#efe8da', jacket: '#efe8da', turban: '#b4232e' }} /></group>
+      </group>
+      <group ref={face}>
+        <mesh geometry={plate} material={goldMaterial()} position={[2.6, 3.28, 0]} rotation={[0, Math.PI / 2, 0]} scale={[0.52, 0.56, 1]} />
       </group>
     </group>
   );
 }
 
 type PersonColors = { cloth: string; jacket: string; turban: string; skin?: string };
-type Role = 'walker' | 'drummer' | 'torch' | 'flag' | 'idle';
+type Role = 'walker' | 'drummer' | 'torch' | 'flag' | 'idle' | 'dancer';
+
+const LEG_BONE = /^(root|pelvis|thigh|calf|foot|ball)/;
+const trackBone = (t: THREE.KeyframeTrack) => t.name.split('.')[0];
+const clipCache = new Map<string, THREE.AnimationClip>();
+
+/** Mixes a clip's legs with another clip's upper body, so walkers can hold props while walking. */
+function blendClip(animations: THREE.AnimationClip[], legsName: string, upperName: string) {
+  const key = `${legsName}+${upperName}`;
+  const hit = clipCache.get(key);
+  if (hit) return hit;
+  const legs = requireClip(animations, legsName);
+  const upper = requireClip(animations, upperName);
+  const tracks = [
+    ...legs.tracks.filter((t) => LEG_BONE.test(trackBone(t))),
+    ...upper.tracks.filter((t) => !LEG_BONE.test(trackBone(t))),
+  ];
+  const clip = new THREE.AnimationClip(key, legs.duration, tracks);
+  clipCache.set(key, clip);
+  return clip;
+}
 
 /**
- * Human figure (~1.7 m) built facing +x: jointed legs and arms, lathe torso, Mysore peta turban.
- * Roles add props: dollu drum, flaming torch or a pennant standard.
+ * A skinned human facing +x. Upper-body clips are chosen by role; hand props and the drum are
+ * placed from the live bone positions each frame, kept upright rather than tilting with the wrist.
  */
 export function Person({ colors, role = 'idle', active = false, phase = 0, seated = false }: { colors: PersonColors; role?: Role; active?: boolean; phase?: number; seated?: boolean }) {
-  const legs = useRef<(THREE.Group | null)[]>([]);
-  const shins = useRef<(THREE.Group | null)[]>([]);
-  const arms = useRef<(THREE.Group | null)[]>([]);
-  const fore = useRef<(THREE.Group | null)[]>([]);
-  const body = useRef<THREE.Group>(null);
-  const flame = useRef<THREE.Mesh>(null);
-  const skin = colors.skin ?? '#8d5a3d';
-  const torso = useMemo(() => new THREE.LatheGeometry([[0.0001, 0], [0.17, 0], [0.19, 0.08], [0.16, 0.22], [0.17, 0.36], [0.2, 0.5], [0.19, 0.56], [0.08, 0.6], [0.0001, 0.6]].map(([a, b]) => new THREE.Vector2(a, b)), 16), []);
-  const dhoti = useMemo(() => new THREE.LatheGeometry([[0.0001, 0], [0.19, 0], [0.18, 0.15], [0.15, 0.45], [0.13, 0.8], [0.0001, 0.8]].map(([a, b]) => new THREE.Vector2(a, b)), 14), []);
-  const mats = useMemo(() => ({
-    cloth: new THREE.MeshStandardMaterial({ color: colors.cloth, roughness: 0.85 }),
-    jacket: new THREE.MeshStandardMaterial({ color: colors.jacket, roughness: 0.7 }),
-    turban: new THREE.MeshStandardMaterial({ color: colors.turban, roughness: 0.65 }),
-    skin: new THREE.MeshStandardMaterial({ color: skin, roughness: 0.6 }),
-  }), [colors.cloth, colors.jacket, colors.turban, skin]);
-  useFrame(({ clock }) => {
-    const t = clock.elapsedTime * 3.2 + phase;
-    const k = active ? 1 : 0;
-    const walk = Math.sin(t) * k;
-    if (!seated) {
-      legs.current.forEach((l, i) => { if (l) l.rotation.z = (i ? -walk : walk) * 0.42; });
-      shins.current.forEach((s, i) => { if (s) s.rotation.z = -Math.max(0, i ? walk : -walk) * 0.55; });
-      if (body.current) body.current.position.y = Math.abs(Math.cos(t)) * 0.03 * k;
+  const { scene, animations } = useGLTF(PERSON);
+  const model = useMemo(() => {
+    const c = cloneSkinned(scene);
+    prepareSkinned(c);
+    return c;
+  }, [scene]);
+  const materials = useMemo(() => {
+    const created: THREE.Material[] = [];
+    const tint: Record<string, string> = { Coat: colors.jacket, Dhoti: colors.cloth, Turban: colors.turban, MI_Superhero_Male: colors.skin ?? '#f2c9a6' };
+    model.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const source = mesh.material as THREE.MeshStandardMaterial;
+      if (source.name === 'Gold') { mesh.material = goldMaterial(); return; }
+      if (!tint[source.name]) return;
+      const m = source.clone();
+      m.color.set(tint[source.name]);
+      mesh.material = m;
+      created.push(m);
+    });
+    return created;
+  }, [model, colors.cloth, colors.jacket, colors.turban, colors.skin]);
+  useEffect(() => () => materials.forEach((m) => m.dispose()), [materials]);
+
+  const mixer = useMemo(() => new THREE.AnimationMixer(model), [model]);
+  useEffect(() => {
+    const legs = active ? 'Walk_Formal_Loop' : 'Idle_Loop';
+    let clip: THREE.AnimationClip;
+    if (seated) clip = requireClip(animations, 'Sitting_Idle_Loop');
+    else if (role === 'dancer') clip = requireClip(animations, 'Dance_Loop');
+    else if (role === 'torch' || role === 'flag') clip = blendClip(animations, legs, 'Idle_Torch_Loop');
+    else if (role === 'drummer') clip = blendClip(animations, legs, 'Driving_Loop');
+    else clip = requireClip(animations, legs);
+    const action = mixer.clipAction(clip);
+    action.reset();
+    action.time = (phase * 0.37) % clip.duration;
+    action.fadeIn(0.35).play();
+    return () => { action.fadeOut(0.35); };
+  }, [mixer, animations, role, active, seated, phase]);
+  useEffect(() => () => { mixer.stopAllAction(); }, [mixer]);
+
+  const root = useRef<THREE.Group>(null);
+  const flame = useRef<THREE.Group>(null);
+  const handProp = useRef<THREE.Group>(null);
+  const drum = useRef<THREE.Group>(null);
+  const stickL = useRef<THREE.Group>(null);
+  const stickR = useRef<THREE.Group>(null);
+  const bones = useMemo(() => ({
+    handR: model.getObjectByName('hand_r'), handL: model.getObjectByName('hand_l'), pelvis: model.getObjectByName('pelvis'),
+  }), [model]);
+  const v = useMemo(() => new THREE.Vector3(), []);
+  useFrame(({ clock }, delta) => {
+    mixer.update(Math.min(delta, 0.05));
+    const r = root.current;
+    if (!r) return;
+    const place = (target: THREE.Object3D | null, bone?: THREE.Object3D) => {
+      if (!target || !bone) return;
+      r.worldToLocal(bone.getWorldPosition(v));
+      target.position.copy(v);
+    };
+    place(handProp.current, bones.handL);
+    place(stickR.current, bones.handR);
+    place(stickL.current, bones.handL);
+    // Alternate drum beats: each stick dips in turn, faster while marching.
+    const beat = clock.elapsedTime * (active ? 9 : 4) + phase;
+    if (stickR.current) stickR.current.rotation.z = -0.5 + Math.sin(beat) * 0.45;
+    if (stickL.current) stickL.current.rotation.z = -0.5 - Math.sin(beat) * 0.45;
+    if (drum.current && bones.pelvis) {
+      r.worldToLocal(bones.pelvis.getWorldPosition(v));
+      drum.current.position.set(v.x + 0.38, v.y + 0.1, v.z);
     }
-    // Arm angles: positive z-rotation swings a hanging limb forward (+x).
-    const holds = role === 'torch' || role === 'flag';
-    arms.current.forEach((a, i) => {
-      if (!a) return;
-      if (role === 'drummer') a.rotation.z = 0.5 + Math.sin(t * 2 + i * Math.PI) * 0.12 * (k || 0.3);
-      else if (holds && i === 1) a.rotation.z = 0.35;
-      else a.rotation.z = (i ? walk : -walk) * 0.45;
-    });
-    fore.current.forEach((f, i) => {
-      if (!f) return;
-      if (role === 'drummer') f.rotation.z = 0.9 + Math.sin(t * 2 + i * Math.PI) * 0.35 * (k || 0.3);
-      else if (holds && i === 1) f.rotation.z = 1.0;
-      else f.rotation.z = 0.25;
-    });
-    if (flame.current) { const f = 1 + Math.sin(clock.elapsedTime * 17 + phase * 3) * 0.12 + Math.sin(clock.elapsedTime * 29 + phase) * 0.08; flame.current.scale.set(1, f, 1); }
+    if (flame.current) {
+      const f = 1 + Math.sin(clock.elapsedTime * 17 + phase * 3) * 0.12 + Math.sin(clock.elapsedTime * 29 + phase) * 0.08;
+      flame.current.scale.set(1, f, 1);
+    }
   });
-  const hipY = seated ? 0 : 0.9;
   return (
-    <group ref={body}>
-      {/* Legs: dhoti-clad thigh pivoting at the hip, bare shin pivoting at the knee */}
-      {!seated && [-1, 1].map((s, i) => (
-        <group key={s} ref={(el) => { legs.current[i] = el; }} position={[0, hipY, s * 0.1]} rotation={seated ? [s * 0.9, 0, Math.PI / 2] : [0, 0, 0]}>
-          <mesh material={mats.cloth} position={[0, -0.22, 0]} castShadow><cylinderGeometry args={[0.1, 0.085, 0.46, 10]} /></mesh>
-          <group ref={(el) => { shins.current[i] = el; }} position={[0, -0.45, 0]} rotation={seated ? [0, 0, -Math.PI / 2] : [0, 0, 0]}>
-            <mesh material={mats.cloth} position={[0, -0.12, 0]}><cylinderGeometry args={[0.085, 0.07, 0.25, 10]} /></mesh>
-            <mesh material={mats.skin} position={[0, -0.32, 0]} castShadow><cylinderGeometry args={[0.055, 0.045, 0.2, 8]} /></mesh>
-            <mesh material={mats.skin} position={[0.06, -0.43, 0]}><boxGeometry args={[0.2, 0.06, 0.08]} /></mesh>
-          </group>
-        </group>
-      ))}
-      {!seated && <mesh geometry={dhoti} material={mats.cloth} position={[0, 0.12, 0]} scale={[1.05, 1, 1.15]} castShadow />}
-      <mesh geometry={torso} material={mats.jacket} position={[0, hipY - 0.04, 0]} scale={[0.85, 1, 1.12]} castShadow />
-      <mesh material={mats.turban} position={[0, hipY + 0.2, 0]} rotation={[0.5, 0, 0.3]}><torusGeometry args={[0.18, 0.03, 6, 20]} /></mesh>
-      <mesh material={mats.skin} position={[0, hipY + 0.62, 0]}><cylinderGeometry args={[0.045, 0.055, 0.1, 8]} /></mesh>
-      <group position={[0, hipY + 0.77, 0]}>
-        <mesh material={mats.skin} scale={[0.095, 0.115, 0.09]} castShadow><sphereGeometry args={[1, 18, 14]} /></mesh>
-        <mesh position={[0.07, -0.04, 0]} scale={[0.04, 0.05, 0.075]}><sphereGeometry args={[1, 10, 8]} /><meshStandardMaterial color="#1b1410" roughness={0.9} /></mesh>
-        {/* Mysore peta: wrapped turban with a gold band and a fanned crest */}
-        <mesh material={mats.turban} position={[0, 0.08, 0]} castShadow><cylinderGeometry args={[0.12, 0.105, 0.12, 16]} /></mesh>
-        <mesh material={mats.turban} position={[-0.01, 0.13, 0]} rotation={[0, 0, 0.08]}><sphereGeometry args={[0.12, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2]} /></mesh>
-        <mesh material={goldMaterial()} position={[0, 0.05, 0]}><torusGeometry args={[0.112, 0.012, 6, 20]} /></mesh>
-        <mesh material={goldMaterial()} position={[0.1, 0.12, 0]} rotation={[0, 0, -0.3]}><coneGeometry args={[0.025, 0.12, 6]} /></mesh>
-      </group>
-      {[-1, 1].map((s, i) => (
-        <group key={s} ref={(el) => { arms.current[i] = el; }} position={[0, hipY + 0.52, s * 0.21]}>
-          <mesh material={mats.jacket} position={[0, -0.15, 0]} castShadow><cylinderGeometry args={[0.05, 0.045, 0.3, 8]} /></mesh>
-          <group ref={(el) => { fore.current[i] = el; }} position={[0, -0.3, 0]}>
-            <mesh material={mats.skin} position={[0, -0.13, 0]}><cylinderGeometry args={[0.04, 0.035, 0.26, 8]} /></mesh>
-            <mesh material={mats.skin} position={[0, -0.28, 0]}><sphereGeometry args={[0.045, 8, 6]} /></mesh>
-            {role === 'drummer' && <mesh position={[0.05, -0.3, 0]} rotation={[0, 0, 1.2]}><cylinderGeometry args={[0.012, 0.012, 0.35, 6]} /><meshStandardMaterial color="#5a3b22" /></mesh>}
-          </group>
-        </group>
-      ))}
-      {/* Props held in the right hand (hand sits at about x 0.375, y hip + 0.17) */}
+    <group ref={root} scale={0.93}>
+      <group rotation={[0, Math.PI / 2, 0]}><primitive object={model} /></group>
       {role === 'torch' && (
-        <group position={[0.375, hipY + 0.17, 0.21]}>
-          <mesh position={[0, 0.2, 0]}><cylinderGeometry args={[0.025, 0.03, 1.0, 8]} /><meshStandardMaterial color="#4a3020" roughness={0.9} /></mesh>
+        <group ref={handProp}>
+          <mesh position={[0, 0.2, 0]} castShadow><cylinderGeometry args={[0.025, 0.03, 1.0, 8]} /><meshStandardMaterial color="#4a3020" roughness={0.9} /></mesh>
           <mesh position={[0, 0.72, 0]}><cylinderGeometry args={[0.06, 0.04, 0.14, 8]} /><meshStandardMaterial color="#2a1d14" roughness={1} /></mesh>
-          <mesh ref={flame} position={[0, 0.93, 0]}>
-            <coneGeometry args={[0.09, 0.42, 10]} />
-            <meshBasicMaterial color={new THREE.Color(3.4, 1.15, 0.22)} toneMapped={false} transparent opacity={0.9} blending={THREE.AdditiveBlending} depthWrite={false} />
-          </mesh>
+          <group ref={flame} position={[0, 0.9, 0]}>
+            <sprite scale={[0.3, 0.56, 1]} position={[0, 0.06, 0]}>
+              <spriteMaterial map={getSceneTextures().glow} color={new THREE.Color(1.9, 0.62, 0.08)} toneMapped={false} transparent blending={THREE.AdditiveBlending} depthWrite={false} />
+            </sprite>
+            <sprite scale={[0.13, 0.27, 1]} position={[0, 0.01, 0]}>
+              <spriteMaterial map={getSceneTextures().glow} color={new THREE.Color(2.4, 1.7, 0.6)} toneMapped={false} transparent blending={THREE.AdditiveBlending} depthWrite={false} />
+            </sprite>
+          </group>
         </group>
       )}
       {role === 'flag' && (
-        <group position={[0.375, hipY + 0.17, 0.21]}>
-          <mesh position={[0, 0.6, 0]}><cylinderGeometry args={[0.02, 0.02, 2.6, 6]} /><meshStandardMaterial color="#d9b25a" metalness={0.8} roughness={0.3} /></mesh>
+        <group ref={handProp}>
+          <mesh position={[0, 0.6, 0]} castShadow><cylinderGeometry args={[0.02, 0.02, 2.6, 6]} /><meshStandardMaterial color="#d9b25a" metalness={0.8} roughness={0.3} /></mesh>
           <mesh position={[-0.36, 1.6, 0]}><planeGeometry args={[0.7, 0.5]} /><meshStandardMaterial color={colors.jacket} side={THREE.DoubleSide} roughness={0.7} /></mesh>
           <mesh material={goldMaterial()} position={[0, 1.95, 0]}><sphereGeometry args={[0.05, 10, 8]} /></mesh>
         </group>
       )}
       {role === 'drummer' && (
-        <group position={[0.32, hipY + 0.12, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <mesh castShadow><cylinderGeometry args={[0.24, 0.24, 0.5, 20]} /><meshStandardMaterial color="#7a2a1d" roughness={0.6} /></mesh>
-          {[-1, 1].map((s) => <mesh key={s} position={[0, s * 0.255, 0]}><cylinderGeometry args={[0.235, 0.235, 0.012, 20]} /><meshStandardMaterial color="#e3d2ad" roughness={0.8} /></mesh>)}
-          {[-1, 1].map((s) => <mesh key={s} material={goldMaterial()} position={[0, s * 0.22, 0]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.245, 0.015, 6, 24]} /></mesh>)}
-        </group>
+        <>
+          <group ref={drum} rotation={[Math.PI / 2, 0, 0]}>
+            <mesh castShadow><cylinderGeometry args={[0.24, 0.24, 0.5, 20]} /><meshStandardMaterial color="#7a2a1d" roughness={0.6} /></mesh>
+            {[-1, 1].map((s) => <mesh key={s} position={[0, s * 0.255, 0]}><cylinderGeometry args={[0.235, 0.235, 0.012, 20]} /><meshStandardMaterial color="#e3d2ad" roughness={0.8} /></mesh>)}
+            {[-1, 1].map((s) => <mesh key={s} material={goldMaterial()} position={[0, s * 0.22, 0]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.245, 0.015, 6, 24]} /></mesh>)}
+          </group>
+          {[stickL, stickR].map((ref, i) => (
+            <group key={i} ref={ref}><mesh position={[0.16, 0, 0]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.012, 0.016, 0.36, 6]} /><meshStandardMaterial color="#5a3b22" /></mesh></group>
+          ))}
+        </>
       )}
     </group>
   );
 }
 
-/** One merged low-poly human silhouette (legs, torso, arms) for instanced crowds; height ≈ 1.45 m to the shoulders. */
-function spectatorGeometry() {
-  const parts: THREE.BufferGeometry[] = [];
-  for (const x of [-0.09, 0.09]) parts.push(new THREE.CylinderGeometry(0.075, 0.06, 0.82, 7).translate(x, 0.41, 0));
-  parts.push(new THREE.LatheGeometry([[0.0001, 0.78], [0.19, 0.8], [0.17, 0.98], [0.18, 1.2], [0.21, 1.36], [0.12, 1.44], [0.0001, 1.46]].map(([a, b]) => new THREE.Vector2(a, b)), 10).scale(1, 1, 0.7));
-  for (const s of [-1, 1]) parts.push(new THREE.CylinderGeometry(0.05, 0.04, 0.62, 6).rotateZ(s * 0.12).translate(s * 0.24, 1.08, 0));
-  parts.push(new THREE.CylinderGeometry(0.045, 0.05, 0.1, 6).translate(0, 1.48, 0));
-  // All parts are indexed, so they merge directly and keep their smooth per-part normals.
-  return mergeGeometries(parts, false)!;
+function crowdGeometry(scene: THREE.Group, name: string) {
+  const mesh = scene.getObjectByName(name) as THREE.Mesh;
+  scene.updateMatrixWorld(true);
+  return mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
 }
 
-/** Instanced spectators: merged human silhouettes, heads and hair with varied clothing and skin tones. */
+/** Instanced spectators: low-poly posed figures with per-instance clothing, skin and hair colours. */
 export function Crowd({ spots, seed = 3 }: { spots: { x0: number; x1: number; z: number; rows: number; facing: number }[]; seed?: number }) {
-  const bodies = useRef<THREE.InstancedMesh>(null);
-  const heads = useRef<THREE.InstancedMesh>(null);
-  const hair = useRef<THREE.InstancedMesh>(null);
-  const bodyGeo = useMemo(() => spectatorGeometry(), []);
-  const { b, h, hr } = useMemo(() => {
+  const male = useGLTF(CROWD_MALE);
+  const female = useGLTF(CROWD_FEMALE);
+  const geos = useMemo(() => ({
+    mCloth: crowdGeometry(male.scene, 'cloth'), mSkin: crowdGeometry(male.scene, 'skin'),
+    fCloth: crowdGeometry(female.scene, 'cloth'), fSkin: crowdGeometry(female.scene, 'skin'),
+  }), [male.scene, female.scene]);
+  const refs = {
+    mCloth: useRef<THREE.InstancedMesh>(null), mSkin: useRef<THREE.InstancedMesh>(null), mHair: useRef<THREE.InstancedMesh>(null),
+    fCloth: useRef<THREE.InstancedMesh>(null), fSkin: useRef<THREE.InstancedMesh>(null), fHair: useRef<THREE.InstancedMesh>(null),
+  };
+  const data = useMemo(() => {
+    geos.mSkin.computeBoundingBox();
+    geos.fSkin.computeBoundingBox();
+    const top = { m: geos.mSkin.boundingBox!.max.y, f: geos.fSkin.boundingBox!.max.y };
     const r = seeded(seed);
     const palette = ['#8e2433', '#c48a2a', '#e8e1d0', '#2d5a72', '#5e3a6e', '#2f6446', '#b4562b', '#d9c3c8', '#25303f', '#a8966e', '#efe9dc', '#6b2a2a'].map((c) => new THREE.Color(c));
-    const skins = ['#5e3a26', '#7a4c33', '#8f5d40', '#4d2f20'].map((c) => new THREE.Color(c));
-    const dark = new THREE.Color('#2a1f18');
-    const b: { p: THREE.Vector3; r: THREE.Euler; s: THREE.Vector3; c: THREE.Color }[] = [];
-    const h: { p: THREE.Vector3; s: THREE.Vector3; c: THREE.Color }[] = [];
-    const hr: { p: THREE.Vector3; s: THREE.Vector3; c: THREE.Color }[] = [];
+    const skins = ['#7a4c33', '#946043', '#a8734f', '#65402c'].map((c) => new THREE.Color(c));
+    const dark = new THREE.Color('#1a1411');
+    type Item = { p: THREE.Vector3; r: THREE.Euler; s: THREE.Vector3; c: THREE.Color };
+    const out: Record<'mCloth' | 'mSkin' | 'mHair' | 'fCloth' | 'fSkin' | 'fHair', Item[]> = { mCloth: [], mSkin: [], mHair: [], fCloth: [], fSkin: [], fHair: [] };
     for (const spot of spots) {
       for (let row = 0; row < spot.rows; row++) {
-        for (let x = spot.x0; x < spot.x1; x += 0.5 + r() * 0.25) {
-          const k = 0.92 + r() * 0.16 - (r() < 0.1 ? 0.3 : 0);
-          const p = new THREE.Vector3(x + (r() - 0.5) * 0.2, 0, spot.z + spot.facing * -row * 0.62 + (r() - 0.5) * 0.18);
-          const yaw = (spot.facing > 0 ? 0 : Math.PI) + (r() - 0.5) * 0.9;
-          b.push({ p, r: new THREE.Euler(0, yaw, 0), s: new THREE.Vector3(k * (0.95 + r() * 0.15), k, k), c: palette[Math.floor(r() * palette.length)] });
-          const head = p.clone().setY(1.63 * k);
-          h.push({ p: head, s: new THREE.Vector3(k, k * 1.12, k), c: skins[Math.floor(r() * skins.length)] });
-          hr.push({ p: head.clone().add(new THREE.Vector3(0, 0.025 * k, 0)), s: new THREE.Vector3(k * 1.04, k * 1.0, k * 1.04), c: dark });
+        for (let x = spot.x0; x < spot.x1; x += 0.52 + r() * 0.26) {
+          const female = r() < 0.45;
+          const k = (0.88 + r() * 0.12) * (r() < 0.08 ? 0.72 : 1);
+          const p = new THREE.Vector3(x + (r() - 0.5) * 0.2, 0, spot.z + spot.facing * -row * 0.65 + (r() - 0.5) * 0.18);
+          // Figures are modelled facing +z, so facing +1 looks along +z and -1 along -z.
+          const rot = new THREE.Euler(0, (spot.facing > 0 ? 0 : Math.PI) + (r() - 0.5) * 0.9, 0);
+          const s = new THREE.Vector3(k, k, k);
+          const g = female ? 'f' : 'm';
+          out[`${g}Cloth`].push({ p, r: rot, s, c: palette[Math.floor(r() * palette.length)] });
+          out[`${g}Skin`].push({ p, r: rot, s, c: skins[Math.floor(r() * skins.length)] });
+          out[`${g}Hair`].push({ p: p.clone().setY((top[g] - 0.085) * k), r: rot, s, c: dark });
         }
       }
     }
-    return { b, h, hr };
-  }, [spots, seed]);
-  useInstances(bodies, b);
-  useInstances(heads, h);
-  useInstances(hair, hr);
+    return out;
+  }, [geos, spots, seed]);
+  useInstances(refs.mCloth, data.mCloth);
+  useInstances(refs.mSkin, data.mSkin);
+  useInstances(refs.mHair, data.mHair);
+  useInstances(refs.fCloth, data.fCloth);
+  useInstances(refs.fSkin, data.fSkin);
+  useInstances(refs.fHair, data.fHair);
+  useLayoutEffect(() => () => Object.values(geos).forEach((g) => g.dispose()), [geos]);
   return (
     <group>
-      <instancedMesh ref={bodies} args={[bodyGeo, undefined, b.length]} castShadow receiveShadow>
-        <meshStandardMaterial roughness={0.88} />
-      </instancedMesh>
-      <instancedMesh ref={heads} args={[undefined, undefined, h.length]} castShadow>
-        <sphereGeometry args={[0.1, 12, 10]} />
-        <meshStandardMaterial roughness={0.6} />
-      </instancedMesh>
-      <instancedMesh ref={hair} args={[undefined, undefined, hr.length]}>
-        <sphereGeometry args={[0.1, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.4]} />
-        <meshStandardMaterial roughness={0.7} />
-      </instancedMesh>
+      {(['m', 'f'] as const).map((g) => (
+        <group key={g}>
+          <instancedMesh ref={refs[`${g}Cloth`]} args={[geos[`${g}Cloth`], undefined, data[`${g}Cloth`].length]} receiveShadow>
+            <meshStandardMaterial roughness={0.88} />
+          </instancedMesh>
+          <instancedMesh ref={refs[`${g}Skin`]} args={[geos[`${g}Skin`], undefined, data[`${g}Skin`].length]}>
+            <meshStandardMaterial roughness={0.65} />
+          </instancedMesh>
+          <instancedMesh ref={refs[`${g}Hair`]} args={[undefined, undefined, data[`${g}Hair`].length]}>
+            <sphereGeometry args={[0.092, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.42]} />
+            <meshStandardMaterial roughness={0.7} />
+          </instancedMesh>
+        </group>
+      ))}
     </group>
   );
 }

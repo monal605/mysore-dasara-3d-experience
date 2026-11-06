@@ -201,16 +201,13 @@ function VillageHouse({ position, rotation = 0, night, title, text, onDiscover, 
 
 /** Yakshagana performer: towering kirita crown, red-and-gold costume, flared skirt. */
 function YakshaganaFigure({ position }: { position: [number, number, number] }) {
-  const crown = useRef<THREE.Group>(null);
-  useFrame(({ clock }) => { if (crown.current) crown.current.rotation.y = Math.sin(clock.elapsedTime * 0.8) * 0.25; });
   return (
-    <group position={position} rotation={[0, Math.PI / 2, 0]}>
-      <group ref={crown}>
-        <Person colors={{ cloth: '#c9a02e', jacket: '#a31b24', turban: '#a31b24', skin: '#c48a5c' }} role="idle" />
-        <mesh position={[0, 0.65, 0]} castShadow><coneGeometry args={[0.42, 0.55, 18, 1, true]} /><meshStandardMaterial color="#e2b23a" side={THREE.DoubleSide} roughness={0.5} /></mesh>
-        <mesh material={goldMaterial()} position={[-0.05, 1.95, 0]} rotation={[0, 0, Math.PI / 2]}><torusGeometry args={[0.28, 0.05, 8, 24, Math.PI * 1.4]} /></mesh>
-        <mesh material={goldMaterial()} position={[-0.06, 1.95, 0]} rotation={[0, Math.PI / 2, 0]}><circleGeometry args={[0.26, 24]} /></mesh>
-      </group>
+    <group position={position} rotation={[0, -Math.PI / 2, 0]}>
+      <Person colors={{ cloth: '#c9a02e', jacket: '#a31b24', turban: '#a31b24', skin: '#ffd9b8' }} role="dancer" active phase={1} />
+      {/* Flared skirt and the kirita halo framing the head */}
+      <mesh position={[0, 0.62, 0]} castShadow><coneGeometry args={[0.5, 0.62, 18, 1, true]} /><meshStandardMaterial color="#e2b23a" side={THREE.DoubleSide} roughness={0.5} /></mesh>
+      <mesh material={goldMaterial()} position={[-0.14, 1.72, 0]} rotation={[0, Math.PI / 2, 0]}><torusGeometry args={[0.34, 0.035, 8, 32]} /></mesh>
+      <mesh position={[-0.15, 1.72, 0]} rotation={[0, Math.PI / 2, 0]}><circleGeometry args={[0.33, 28]} /><meshStandardMaterial color="#a31b24" side={THREE.DoubleSide} roughness={0.55} /></mesh>
     </group>
   );
 }
@@ -259,7 +256,7 @@ export function Village({ onDiscover, night }: { onDiscover: (d: Discovery) => v
       </group>
       {[[-14, -8], [-4, -10], [5, -11], [14, -7], [-16, 4], [16, 3]].map(([x, z], i) => <Palm key={i} position={[x, 0, z]} seed={i + 61} height={7.5 + (i % 3)} />)}
       {[[-11, -11], [11, -12], [0, -15]].map(([x, z], i) => <Tree key={i} position={[x, 0, z]} seed={i + 21} scale={1.4} />)}
-      {[[-4.5, 4.5], [5, 4.8], [-12.5, 1], [12.5, 0.5]].map(([x, z], i) => <Tree key={`s${i}`} position={[x, -0.6, z]} seed={i + 81} scale={0.42} />)}
+      {[[-13.5, 6.5], [14, 7.5], [-12.5, 0.5], [12.5, 0.5]].map(([x, z], i) => <Tree key={`s${i}`} position={[x, -0.6, z]} seed={i + 81} scale={0.42} />)}
       {night && <pointLight position={[0, 2.5, 5]} color="#ffb060" intensity={10} distance={12} decay={2} />}
     </group>
   );
@@ -313,7 +310,7 @@ function Stall({ index, night, onDiscover }: { index: number; night: boolean; on
         <cylinderGeometry args={[0.13, 0.13, 0.22, 12]} />
         <meshStandardMaterial roughness={0.55} metalness={index === 3 ? 0.9 : 0} />
       </instancedMesh>
-      <BulbString night={night} a={new THREE.Vector3(-1.6, 2.5, 1.55)} b={new THREE.Vector3(1.6, 2.5, 1.55)} sag={0.18} spacing={0.22} colors={['#ffd38a', '#ff8a5a', '#9fe3c8']} />
+      {night && <BulbString night={night} a={new THREE.Vector3(-1.6, 2.5, 1.55)} b={new THREE.Vector3(1.6, 2.5, 1.55)} sag={0.18} spacing={0.22} colors={['#ffd38a', '#ff8a5a', '#9fe3c8']} />}
       {night && index % 2 === 0 && <pointLight position={[0, 2.2, 1.4]} color="#ffbe7a" intensity={7} distance={6} decay={2} />}
       <Clickable position={[0, 1.3, 0.9]} title={stallInfo[index].title} text={stallInfo[index].text} onDiscover={onDiscover}>
         <mesh visible={false}><boxGeometry args={[2.8, 2.4, 1.0]} /></mesh>
@@ -391,7 +388,7 @@ export function Exhibition({ onDiscover, night }: { onDiscover: (d: Discovery) =
       <GiantWheel night={night} onDiscover={onDiscover} />
       <Crowd spots={crowd} seed={11} />
       {[-13, -6, 6, 13].map((x, i) => <StreetLamp key={x} position={[x, 0, 6]} night={night} light={i % 2 === 0} />)}
-      {[-13, -6, 6].map((x, i) => <BulbString key={x} night={night} a={new THREE.Vector3(x, 3.45, 6)} b={new THREE.Vector3([-6, 6, 13][i], 3.45, 6)} sag={0.6} colors={['#ffd38a', '#ff8a5a', '#9fe3c8', '#ffd38a']} />)}
+      {night && [-13, -6, 6].map((x, i) => <BulbString key={x} night={night} a={new THREE.Vector3(x, 3.45, 6)} b={new THREE.Vector3([-6, 6, 13][i], 3.45, 6)} sag={0.6} colors={['#ffd38a', '#ff8a5a', '#9fe3c8', '#ffd38a']} />)}
       {[[-17, -6], [17, -5], [-15, -14], [15, -15]].map(([x, z], i) => <Tree key={i} position={[x, 0, z]} seed={i + 51} scale={1.5} />)}
       {[[-19, 4], [19, 3]].map(([x, z], i) => <Palm key={i} position={[x, 0, z]} seed={i + 71} height={8} />)}
     </group>
@@ -480,7 +477,7 @@ export function Parade({ active, replayKey, onDiscover }: { active: boolean; rep
   useEffect(() => { elapsed.current = 0; if (ring.current) ring.current.rotation.y = 0; }, [replayKey]);
   useFrame(({ clock }, delta) => {
     if (ring.current && active) { elapsed.current += delta; ring.current.rotation.y = elapsed.current * 0.12; }
-    lights.current.forEach((l, i) => { if (l) l.intensity = (active ? 9 : 4) * (0.85 + Math.sin(clock.elapsedTime * 13 + i * 2.1) * 0.1 + Math.sin(clock.elapsedTime * 23 + i) * 0.05); });
+    lights.current.forEach((l, i) => { if (l) l.intensity = (active ? 16 : 7) * (0.85 + Math.sin(clock.elapsedTime * 13 + i * 2.1) * 0.1 + Math.sin(clock.elapsedTime * 23 + i) * 0.05); });
   });
   const ground = useMemo(() => { const m = tex.darkEarth.map.clone(); m.repeat.set(10, 10); m.needsUpdate = true; const b = tex.darkEarth.bump.clone(); b.repeat.set(10, 10); b.needsUpdate = true; return { m, b }; }, [tex]);
   const n = 20;
@@ -506,7 +503,7 @@ export function Parade({ active, replayKey, onDiscover }: { active: boolean; rep
           return (
             <group key={i} position={[Math.cos(a) * 7, 0, Math.sin(a) * 7]} rotation={[0, -a - Math.PI / 2 + Math.PI, 0]}>
               <Person role="torch" active={active} phase={i * 0.6} colors={torchColors[i % 2]} />
-              {i % 4 === 0 && <pointLight ref={(el) => { lights.current[i / 4] = el; }} position={[0.6, 2.4, 0]} color="#ff9a3c" intensity={6} distance={9} decay={2} />}
+              {i % 4 === 0 && <pointLight ref={(el) => { lights.current[i / 4] = el; }} position={[0.6, 2.4, 0]} color="#ff9a3c" intensity={6} distance={11} decay={2} />}
             </group>
           );
         })}

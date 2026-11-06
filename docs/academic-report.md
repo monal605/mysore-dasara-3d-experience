@@ -31,7 +31,7 @@ The cultural information is intentionally introductory. The palace is described 
 
 ## 6. System architecture
 
-`App.tsx` owns the landing/selection/world flow, scene choice, settings, discovery progress and event state. `scenes/World.tsx` owns the Canvas and rendering pipeline: gradient sky, sun or moon with soft shadows, hemisphere fill, image-based lighting, fog, the post-processing chain, the camera rig and keyboard walking. Scene content is split by subject: `Palace.tsx` (architecture and night illumination), `Environments.tsx` (procession, village, exhibition and parade), `Figures.tsx` (elephant, performers and crowds) and `Nature.tsx` (trees and palms). `geometry.ts` holds reusable geometry builders, and `systems/TextureSystem.ts` paints every surface texture from seeded fractal noise at start-up. `systems/CollisionSystem.ts` provides footprints for movement, and `systems/AudioSystem.ts` creates user initiated Web Audio tones.
+`App.tsx` owns the landing/selection/world flow, scene choice, settings, discovery progress and event state. `scenes/World.tsx` owns the Canvas and rendering pipeline: gradient sky, sun or moon with soft shadows, hemisphere fill, image-based lighting, fog, the post-processing chain, the camera rig and keyboard walking. Scene content is split by subject: `Palace.tsx` (architecture and night illumination), `Environments.tsx` (procession, village, exhibition and parade), `Figures.tsx` (loads the glTF elephant, performers and crowds) and `Nature.tsx` (trees and palms). `geometry.ts` holds reusable geometry builders, and `systems/TextureSystem.ts` paints every surface texture from seeded fractal noise at start-up. `tools/blender/` holds the Python scripts that build the glTF models in `public/models/`. `systems/CollisionSystem.ts` provides footprints for movement, and `systems/AudioSystem.ts` creates user initiated Web Audio tones.
 
 ## 7. The three I's of VR
 
@@ -50,7 +50,9 @@ The cultural information is intentionally introductory. The palace is described 
 - **Texture mapping:** colour and height maps generated from seeded fractal Brownian motion noise (masonry, plaster, grass, earth, paving, clay tiles, elephant hide and a zari-bordered caparison); height maps are used as bump maps; UVs are rescaled to world units so textures keep a constant physical size; foliage uses alpha-tested leaf-cluster cards.
 - **Post-processing:** screen-space ambient occlusion (N8AO), HDR bloom applied only to emissive values above 1.0 (palace bulbs, string lights, torch flames, fireworks), ACES filmic tone mapping, vignette and SMAA anti-aliasing.
 - **Instancing:** thousands of repeated objects (palace bulbs, balusters, foliage cards, palm fronds, bunting, stall goods and crowd figures) are drawn with instanced meshes to keep draw calls low.
-- **Animation and particles:** an elephant gait with phase-offset legs and knee flexion; walking, drumming and torch-bearing performers; a rotating giant wheel and torch formation; flickering flames; fireworks as a point-sprite particle system with ballistic motion, drag and fading.
+- **Digital content pipeline:** Blender scripts build the elephant by fusing primitives with a voxel remesh, decimating to about 26,000 triangles, baking a procedural hide shader from the dense mesh into colour and normal maps, weighting the skin to a skeleton by bone distance, keyframing its clips and exporting glTF. Performers begin as CC0 rigged human bases; their clothes are cut from the body mesh by bone weight so they inherit its skinning.
+- **Skeletal animation:** skinned meshes are driven by an animation mixer with crossfades. Clips are blended per bone so a figure can walk with its legs while its arms hold a torch or drum, and props follow the hand bones each frame.
+- **Animation and particles:** an elephant lateral-sequence gait with knee flexion; a rotating giant wheel and torch formation; flickering flames; fireworks as a point-sprite particle system with ballistic motion, drag and fading.
 - **Atmosphere:** exponential fog and a gradient sky shader with a sun glow by day, and a moon and star field by night.
 - **Collision:** keyboard movement is bounded by the scene area and blocked by rectangular footprints of the palace, houses, stalls, giant wheel and parade dais.
 
@@ -60,12 +62,14 @@ The visual system uses a dark navy base, warm gold accents, ivory text, restrain
 
 ## 10. Results and verification
 
-The production build completes with `npm run build`, and TypeScript checks pass. All five environments were checked in the browser by day and by night (the parade is night only), including the procession and parade start/pause/replay controls. Five 1920×1080 captures are included in `screenshots/`. The bundle is split into separate vendor chunks (Three.js, React Three Fiber, Drei and the post-processing library). No measured frame-rate or device benchmark is claimed.
+The production build completes with `npm run build`, and TypeScript checks pass. All five environments were checked in the browser by day and by night (the parade is night only), including the procession and parade start/pause/replay controls. Five 1920×1080 captures are included in `screenshots/`. At 1920×1080 on High, triangles per frame including shadow passes were about 0.97 million in Jamboo Savari, 0.68 million in the parade, 0.58 million in the palace and under 0.1 million in the village and exhibition. The bundle is split into separate vendor chunks (Three.js, React Three Fiber, Drei and the post-processing library). No measured frame-rate or device benchmark is claimed.
 
 ## 11. Limitations
 
-- All scenes are procedural interpretations, not detailed GLB/Blender models or photogrammetry; the palace follows the overall composition of Mysore Palace but is not measured from it.
-- Figures use procedural joint animation rather than rigged, motion-captured skeletons; crowds are static instanced silhouettes.
+- Scenes are interpretations, not photogrammetry; the palace follows the overall composition of Mysore Palace but is not measured from it.
+- Human figures use third-party CC0 base meshes and clips (credited in the README), adapted with simple costumes. Their proportions are heroic rather than typical, and there are small gaps at the garment seams when viewed up close.
+- Crowds are static instanced figures, low in detail when viewed up close.
+- The elephant's skin weights are distance-based rather than hand painted, and its clips are hand-authored by script rather than motion captured.
 - Audio is generated ambient tone, not recorded festival music or crowd audio.
 - Movement collision uses rectangular footprints, not detailed collision meshes.
 - Textures are generated at 512×512 at start-up, which adds a short delay on first load.
@@ -73,7 +77,7 @@ The production build completes with `npm run build`, and TypeScript checks pass.
 
 ## 12. Future enhancements
 
-Add optimized, licensed GLB assets; rigged elephant and performer animation; culturally reviewed interpretive content; licensed/original festival recordings; explicit collision geometry; low-poly instancing for repeated props; and target-device frame-time measurements. Add a report appendix with selected scene captures if a submission format requires embedded images.
+Add culturally reviewed interpretive content; licensed/original festival recordings; explicit collision geometry; low-poly instancing for repeated props; and target-device frame-time measurements. Add a report appendix with selected scene captures if a submission format requires embedded images.
 
 ## 13. Conclusion
 

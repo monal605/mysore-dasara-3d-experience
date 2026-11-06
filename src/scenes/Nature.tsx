@@ -64,7 +64,7 @@ export function Tree({ position, seed = 1, scale = 1 }: Placement) {
     <group position={position} scale={scale}>
       <mesh geometry={trunk} material={barkMaterial()} castShadow receiveShadow />
       {branches.map((g, i) => <mesh key={i} geometry={g} material={barkMaterial()} castShadow />)}
-      <mesh position={[0, crownY, 0]} scale={[crownR * 0.75, crownR * 0.42, crownR * 0.75]} castShadow>
+      <mesh position={[0, crownY, 0]} scale={[crownR * 0.6, crownR * 0.34, crownR * 0.6]} castShadow>
         <icosahedronGeometry args={[1, 2]} />
         <meshStandardMaterial color="#1d3317" roughness={1} />
       </mesh>

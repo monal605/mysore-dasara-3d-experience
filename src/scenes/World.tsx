@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { Suspense, useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer, OrbitControls, Stars } from '@react-three/drei';
 import { Bloom, EffectComposer, N8AO, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing';
@@ -44,6 +44,8 @@ function GradientSky({ top, horizon, glow, sun }: { top: string; horizon: string
         float s = max(dot(d, sunDir), 0.0);
         c += glow * (pow(s, 8.0) * 0.35 + pow(s, 600.0) * 6.0);
         c = mix(c, horizon * 0.9, smoothstep(0.0, -0.08, d.y));
+        // Dither to hide 8-bit banding in the smooth gradient.
+        c += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * 0.012;
         gl_FragColor = vec4(c, 1.0);
       }`,
   }), [top, horizon, glow, sun]);
@@ -77,8 +79,10 @@ function Atmosphere({ night, quality }: { night: boolean; quality: string }) {
       {night
         ? <><GradientSky top="#03060d" horizon="#1a2440" glow="#3a2c2a" sun={[-120, 110, -260]} /><Moon /><Stars radius={300} depth={60} count={2500} factor={6} saturation={0} fade speed={0.4} /></>
         : <GradientSky top="#3f74b5" horizon="#c9dbe8" glow="#fff0d0" sun={sunPos} />}
-      <hemisphereLight args={[night ? '#3d4f78' : '#d6e6ff', night ? '#14100c' : '#8a7458', night ? 0.35 : 0.38]} />
+      <hemisphereLight args={[night ? '#3d4f78' : '#d6e6ff', night ? '#14100c' : '#8a7458', night ? 0.35 : 0.5]} />
+      {/* Keyed by resolution: a shadow map cannot be resized once allocated, or it samples stale regions. */}
       <directionalLight
+        key={mapSize}
         position={sunPos}
         intensity={night ? 0.55 : 4.2}
         color={night ? '#a8bce6' : '#ffeed6'}
@@ -118,10 +122,12 @@ function Ground({ scene }: { scene: SceneId }) {
 }
 
 function PostFX({ quality, night }: { quality: string; night: boolean }) {
+  const dpr = useThree((state) => state.viewport.dpr);
   if (quality === 'Low') return null;
   const high = quality === 'High';
   return (
-    <EffectComposer multisampling={0}>
+    // Keyed so every buffer is rebuilt at the new size; ambient occlusion otherwise samples stale depth.
+    <EffectComposer key={`${quality}-${dpr}`} multisampling={0}>
       <N8AO halfRes={!high} aoRadius={1.6} distanceFalloff={0.6} intensity={night ? 1.6 : 2.6} quality={high ? 'high' : 'medium'} />
       <Bloom mipmapBlur luminanceThreshold={1} luminanceSmoothing={0.2} intensity={night ? 1.25 : 0.35} radius={0.78} />
       <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
@@ -189,10 +195,10 @@ function SceneContent({ scene, night, procession, parade, replayKey, gold, onDis
       <Atmosphere night={isNight} quality={quality} />
       <Ground scene={scene} />
       {scene === 'palace' && <><Palace night={isNight} gold={gold} onDiscover={onDiscover} /><PalaceGrounds night={isNight} /></>}
-      {scene === 'savari' && <Savari active={procession} replayKey={replayKey} onDiscover={onDiscover} night={isNight} gold={gold} />}
-      {scene === 'village' && <Village onDiscover={onDiscover} night={isNight} />}
-      {scene === 'exhibition' && <Exhibition onDiscover={onDiscover} night={isNight} />}
-      {scene === 'parade' && <Parade active={parade} replayKey={replayKey} onDiscover={onDiscover} />}
+      {scene === 'savari' && <Suspense fallback={null}><Savari active={procession} replayKey={replayKey} onDiscover={onDiscover} night={isNight} gold={gold} /></Suspense>}
+      {scene === 'village' && <Suspense fallback={null}><Village onDiscover={onDiscover} night={isNight} /></Suspense>}
+      {scene === 'exhibition' && <Suspense fallback={null}><Exhibition onDiscover={onDiscover} night={isNight} /></Suspense>}
+      {scene === 'parade' && <Suspense fallback={null}><Parade active={parade} replayKey={replayKey} onDiscover={onDiscover} /></Suspense>}
       <OrbitControls makeDefault enableDamping dampingFactor={0.08} minDistance={3} maxDistance={aerial ? views[scene].max * 1.3 : views[scene].max} maxPolarAngle={Math.PI / 2.06} enablePan />
       <CameraRig scene={scene} aerial={aerial} hero={hero} />
       <KeyboardWalk enabled={!aerial && !hero} scene={scene} />

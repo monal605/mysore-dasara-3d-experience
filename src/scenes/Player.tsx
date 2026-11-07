@@ -1,19 +1,22 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { createPortal, useFrame, useThree } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
+import { useGLTF } from '@react-three/drei';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import * as THREE from 'three';
 import { groundAt, isMovementBlocked, pushFromMovers, surfaceOf } from '../systems/CollisionSystem';
 import { sound } from '../systems/AudioSystem';
-import { game, useGame, type Held } from '../systems/GameState';
+import { game, useGame } from '../systems/GameState';
 import { getSceneTextures } from '../systems/TextureSystem';
 import { activateFocus } from './Interaction';
 import type { SceneId } from './shared';
+
+/** What the player's body is doing this frame, written by the controller and read by the body. */
+export const motion = { feet: new THREE.Vector3(), yaw: 0, speed: 0, forward: 1, airborne: false, gesture: -10 };
 
 /** Where you arrive in each scene and which way you are facing (yaw 0 looks toward -z). */
 export const spawns: Record<SceneId, { pos: [number, number]; yaw: number }> = {
   palace: { pos: [0, 30], yaw: 0 },
   savari: { pos: [16, 1.6], yaw: Math.PI / 2 },
-  village: { pos: [0, 15], yaw: 0 },
-  exhibition: { pos: [0, 14], yaw: 0 },
   parade: { pos: [0, 16], yaw: 0 },
   durbar: { pos: [0, 19], yaw: 0 },
   chamundi: { pos: [0, 26], yaw: 0 },
@@ -85,7 +88,7 @@ export function FirstPerson({ scene, enabled, onUnlock }: { scene: SceneId; enab
     const down = (e: PointerEvent) => {
       sound.unlock();
       if (document.pointerLockElement === canvas) {
-        if (e.button === 0) activateFocus();
+        if (e.button === 0 && activateFocus()) motion.gesture = performance.now();
         return;
       }
       dragging = true;
@@ -139,7 +142,7 @@ export function FirstPerson({ scene, enabled, onUnlock }: { scene: SceneId; enab
           game.set({ ride: null });
           rideYaw.current = null;
           game.toast('You step back down.', 1800);
-        } else activateFocus();
+        } else if (activateFocus()) motion.gesture = performance.now();
       }
       if (k === 'f') {
         const flying = !game.get().flying;
@@ -192,9 +195,9 @@ export function FirstPerson({ scene, enabled, onUnlock }: { scene: SceneId; enab
         const yaw = new THREE.Euler().setFromQuaternion(q, 'YXZ').y;
         if (rideYaw.current !== null) look.current.yaw += yaw - rideYaw.current;
         else {
-          // Start each ride facing the view: forward on the howdah, outward from the wheel and throne.
+          // Start each ride facing the view: forward on the howdah, down the hall from the throne.
           look.current.yaw = ride === 'howdah' ? yaw - Math.PI / 2 : Math.PI;
-          look.current.pitch = ride === 'wheel' ? -0.22 : -0.04;
+          look.current.pitch = -0.04;
         }
         rideYaw.current = yaw;
       }
@@ -255,60 +258,168 @@ export function FirstPerson({ scene, enabled, onUnlock }: { scene: SceneId; enab
     camera.quaternion.setFromEuler(e);
     fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
     sound.updateListener(camera.position, fwd);
+    // Hand the body everything it needs to walk, run, sit or fly in step with the view.
+    const flat = Math.hypot(vel.current.x, vel.current.z);
+    motion.feet.set(camera.position.x, floor.current + vertical.current.jump, camera.position.z);
+    motion.yaw = look.current.yaw;
+    motion.speed = flat;
+    motion.forward = flat > 0.05 ? Math.sign(-Math.sin(look.current.yaw) * vel.current.x - Math.cos(look.current.yaw) * vel.current.z) || 1 : 1;
+    motion.airborne = vertical.current.jump > 0.05;
   });
   return null;
 }
 
-/** The object in your hand, drawn attached to the camera, which also lights the world around you. */
-export function HeldItem() {
-  const camera = useThree((s) => s.camera);
-  const scene = useThree((s) => s.scene);
-  const held = useGame((s) => s.held);
-  useEffect(() => {
-    scene.add(camera);
-    return () => { scene.remove(camera); };
-  }, [camera, scene]);
-  return createPortal(<HandModel held={held} />, camera);
+const BODY_URL = `${import.meta.env.BASE_URL}models/person.glb`;
+const LEGS = /^(root|pelvis|thigh|calf|foot|ball)/;
+const blendCache = new Map<string, THREE.AnimationClip>();
+
+/** A clip whose legs come from one animation and whose upper body comes from another. */
+function mixClip(clips: THREE.AnimationClip[], legsName: string, upperName: string) {
+  const key = `${legsName}+${upperName}`;
+  const hit = blendCache.get(key);
+  if (hit) return hit;
+  const legs = THREE.AnimationClip.findByName(clips, legsName);
+  const upper = THREE.AnimationClip.findByName(clips, upperName);
+  if (!legs || !upper) throw new Error(`Missing clip ${legsName} or ${upperName}`);
+  const bone = (t: THREE.KeyframeTrack) => t.name.split('.')[0];
+  const clip = new THREE.AnimationClip(key, legs.duration, [...legs.tracks.filter((t) => LEGS.test(bone(t))), ...upper.tracks.filter((t) => !LEGS.test(bone(t)))]);
+  blendCache.set(key, clip);
+  return clip;
 }
 
-function HandModel({ held }: { held: Held | null }) {
-  const tex = getSceneTextures();
-  const light = useRef<THREE.PointLight>(null);
+/**
+ * Your own body. The same rigged figure as the performers, standing under the camera with its head
+ * hidden, so looking down shows your legs walking, and your arms reach out when you use something.
+ * It also carries whatever you hold, and that light moves with your hand.
+ */
+export function PlayerBody({ visible }: { visible: boolean }) {
+  const { scene, animations } = useGLTF(BODY_URL);
+  const camera = useThree((s) => s.camera);
+  const held = useGame((s) => s.held);
+  const ride = useGame((s) => s.ride);
+  const flying = useGame((s) => s.flying);
+  const model = useMemo(() => {
+    const c = cloneSkinned(scene);
+    const tint: Record<string, string> = { Coat: '#f1ebdd', Dhoti: '#ede4cf', MI_Superhero_Male: '#e7b996' };
+    c.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = true;
+      mesh.frustumCulled = false;
+      const name = (mesh.material as THREE.Material).name;
+      // The head, face and turban are hidden: the camera is where your eyes are.
+      if (/Turban|Eyes|Gold/.test(mesh.name) || name === 'Turban' || name === 'Gold' || /Eye/.test(name)) mesh.visible = false;
+      if (tint[name]) {
+        const m = (mesh.material as THREE.MeshStandardMaterial).clone();
+        m.color.set(tint[name]);
+        mesh.material = m;
+      }
+    });
+    return c;
+  }, [scene]);
+  const mixer = useMemo(() => new THREE.AnimationMixer(model), [model]);
+  const hands = useMemo(() => ({ right: model.getObjectByName('hand_r'), left: model.getObjectByName('hand_l'), head: model.getObjectByName('neck_01'), skull: model.getObjectByName('Head') }), [model]);
+  const holder = useRef<THREE.Group>(null);
   const flame = useRef<THREE.Group>(null);
-  const hand = useRef<THREE.Group>(null);
-  useFrame(({ clock }) => {
+  const light = useRef<THREE.PointLight>(null);
+  const current = useRef<{ key: string; action: THREE.AnimationAction } | null>(null);
+  const v = useMemo(() => new THREE.Vector3(), []);
+  const tex = getSceneTextures();
+
+  const play = (key: string, clip: THREE.AnimationClip, speed = 1) => {
+    if (current.current?.key === key) {
+      current.current.action.timeScale = speed;
+      return;
+    }
+    const action = mixer.clipAction(clip);
+    action.reset();
+    action.timeScale = speed;
+    action.fadeIn(0.22).play();
+    current.current?.action.fadeOut(0.22);
+    current.current = { key, action };
+  };
+
+  useFrame(({ clock }, delta) => {
+    const now = performance.now();
+    const gesturing = now - motion.gesture < 950;
+    const run = motion.speed > 5;
+    const moving = motion.speed > 0.35;
+    let legs = moving ? (run ? 'Jog_Fwd_Loop' : 'Walk_Loop') : 'Idle_Loop';
+    // Carrying something, both hands come forward to hold it in front of you.
+    let upper = held ? 'Driving_Loop' : legs;
+    if (gesturing) upper = 'Interact';
+    if (ride) { legs = 'Sitting_Idle_Loop'; upper = gesturing ? 'Interact' : held ? 'Driving_Loop' : 'Sitting_Idle_Loop'; }
+    if (flying) { legs = 'Swim_Fwd_Loop'; upper = held ? 'Driving_Loop' : 'Swim_Fwd_Loop'; }
+    const key = `${legs}+${upper}`;
+    const clip = legs === upper ? THREE.AnimationClip.findByName(animations, legs) : mixClip(animations, legs, upper);
+    if (clip) play(key, clip, moving && !ride && !flying ? motion.forward * Math.min(1.5, motion.speed / (run ? 6 : 1.6)) : 1);
+    mixer.update(Math.min(delta, 0.05));
+    // The clips animate the head's scale too, so it is collapsed again after every update.
+    hands.skull?.scale.setScalar(0.001);
+
+    // Stand under the camera, a little behind it, so the view is from the face and not inside the neck.
+    const yaw = motion.yaw;
+    model.rotation.y = yaw + Math.PI;
+    // Close enough that looking down shows your chest and stride; the near clip trims the collar away.
+    const back = 0.04;
+    model.position.set(motion.feet.x + Math.sin(yaw) * back, motion.feet.y, motion.feet.z + Math.cos(yaw) * back);
+    if (ride || flying) {
+      // Seated or flying, the body hangs from the head instead of standing on the floor.
+      model.updateMatrixWorld(true);
+      if (hands.head) {
+        hands.head.getWorldPosition(v);
+        model.position.y += camera.position.y - 0.12 - v.y;
+        model.position.x += camera.position.x + Math.sin(yaw) * back - v.x;
+        model.position.z += camera.position.z + Math.cos(yaw) * back - v.z;
+      }
+    }
+    model.scale.setScalar(0.93);
+    if (holder.current && hands.left && hands.right) {
+      model.updateMatrixWorld(true);
+      const h = holder.current;
+      // Held between both hands, tipped a little forward so the flame is in view.
+      hands.left.getWorldPosition(h.position);
+      hands.right.getWorldPosition(v);
+      h.position.lerp(v, 0.65);
+      // Off to the right and out ahead, like a torch-bearer holds it, rather than in front of your eyes.
+      h.position.x += -Math.sin(yaw) * 0.16 + Math.cos(yaw) * 0.2;
+      h.position.z += -Math.cos(yaw) * 0.16 - Math.sin(yaw) * 0.2;
+      h.position.y -= 0.12;
+      h.rotation.set(-0.42, yaw, -0.18, 'YXZ');
+      h.scale.setScalar(0.8);
+    }
     const t = clock.elapsedTime;
-    const on = !!held;
-    if (light.current) light.current.intensity = on ? (held === 'torch' ? 22 : 10) * (0.86 + Math.sin(t * 13) * 0.08 + Math.sin(t * 29) * 0.06) : 0;
     if (flame.current) flame.current.scale.y = 1 + Math.sin(t * 17) * 0.12 + Math.sin(t * 31) * 0.07;
-    if (hand.current) hand.current.position.y = -0.46 + Math.sin(t * 1.6) * 0.005;
+    if (light.current) light.current.intensity = held ? (held === 'torch' ? 20 : 9) * (0.86 + Math.sin(t * 13) * 0.08 + Math.sin(t * 29) * 0.06) : 0;
   });
+  useEffect(() => () => { mixer.stopAllAction(); }, [mixer]);
+
   return (
     <>
-      {/* Stays mounted with zero intensity: adding a light at runtime would force every shader to recompile. */}
-      <pointLight ref={light} position={[0.2, 0.5, -2.2]} color={held === 'lantern' ? '#ffd08a' : '#ff9a44'} intensity={0} distance={14} decay={1.6} />
-      {held && (
-        <group ref={hand} position={[0.36, -0.46, -0.92]} rotation={[0.16, -0.1, -0.12]} scale={0.72}>
-          <mesh position={[0, -0.08, 0]}><sphereGeometry args={[0.055, 12, 10]} /><meshBasicMaterial color="#5f3d28" /></mesh>
-          {held === 'torch' ? (
-            <>
-              <mesh position={[0, 0.1, 0]}><cylinderGeometry args={[0.02, 0.026, 0.72, 8]} /><meshBasicMaterial color="#35220f" /></mesh>
-              <mesh position={[0, 0.47, 0]}><cylinderGeometry args={[0.05, 0.032, 0.12, 8]} /><meshBasicMaterial color="#17100a" /></mesh>
-              <group ref={flame} position={[0, 0.62, 0]}>
-                <sprite scale={[0.26, 0.5, 1]}><spriteMaterial map={tex.glow} color={new THREE.Color(1.9, 0.62, 0.08)} toneMapped={false} transparent blending={THREE.AdditiveBlending} depthWrite={false} /></sprite>
-                <sprite scale={[0.11, 0.24, 1]}><spriteMaterial map={tex.glow} color={new THREE.Color(2.4, 1.7, 0.6)} toneMapped={false} transparent blending={THREE.AdditiveBlending} depthWrite={false} /></sprite>
-              </group>
-            </>
-          ) : (
-            <>
-              <mesh position={[0, 0.02, 0]}><torusGeometry args={[0.05, 0.006, 6, 16, Math.PI]} /><meshStandardMaterial color="#8a6a2a" metalness={0.9} roughness={0.35} /></mesh>
-              <mesh position={[0, -0.13, 0]}><cylinderGeometry args={[0.085, 0.1, 0.2, 8]} /><meshStandardMaterial color="#fff0cf" emissive="#ffb255" emissiveIntensity={3.5} toneMapped={false} /></mesh>
-              <mesh position={[0, -0.01, 0]}><coneGeometry args={[0.1, 0.05, 8]} /><meshStandardMaterial color="#8a6a2a" metalness={0.9} roughness={0.35} /></mesh>
-              <mesh position={[0, -0.25, 0]}><cylinderGeometry args={[0.1, 0.09, 0.03, 8]} /><meshStandardMaterial color="#8a6a2a" metalness={0.9} roughness={0.35} /></mesh>
-            </>
-          )}
-        </group>
-      )}
+      <primitive object={model} visible={visible} />
+      <group ref={holder}>
+        {/* Stays mounted with zero intensity: adding a light at runtime would force every shader to recompile. */}
+        <pointLight ref={light} position={[0, 0.7, 0]} color={held === 'lamp' ? '#ffd08a' : '#ff9a44'} intensity={0} distance={13} decay={1.6} />
+        {visible && held === 'torch' && (
+          <group>
+            <mesh position={[0, 0.2, 0]} castShadow><cylinderGeometry args={[0.02, 0.026, 0.72, 8]} /><meshStandardMaterial color="#4a3020" roughness={0.9} /></mesh>
+            <mesh position={[0, 0.58, 0]}><cylinderGeometry args={[0.05, 0.032, 0.12, 8]} /><meshStandardMaterial color="#22180f" roughness={1} /></mesh>
+            <group ref={flame} position={[0, 0.74, 0]}>
+              <sprite scale={[0.26, 0.5, 1]}><spriteMaterial map={tex.glow} color={new THREE.Color(1.9, 0.62, 0.08)} toneMapped={false} transparent blending={THREE.AdditiveBlending} depthWrite={false} /></sprite>
+              <sprite scale={[0.11, 0.24, 1]}><spriteMaterial map={tex.glow} color={new THREE.Color(2.4, 1.7, 0.6)} toneMapped={false} transparent blending={THREE.AdditiveBlending} depthWrite={false} /></sprite>
+            </group>
+          </group>
+        )}
+        {visible && held === 'lamp' && (
+          <group position={[0, 0.05, 0]}>
+            <mesh position={[0, 0.02, 0]} castShadow><cylinderGeometry args={[0.1, 0.035, 0.05, 16]} /><meshStandardMaterial color="#b58a3c" metalness={1} roughness={0.3} /></mesh>
+            <mesh position={[0, -0.06, 0]}><cylinderGeometry args={[0.025, 0.04, 0.12, 10]} /><meshStandardMaterial color="#b58a3c" metalness={1} roughness={0.3} /></mesh>
+            <group ref={flame} position={[0, 0.11, 0]}>
+              <sprite scale={[0.12, 0.22, 1]}><spriteMaterial map={tex.glow} color={new THREE.Color(2.4, 1.05, 0.2)} toneMapped={false} transparent blending={THREE.AdditiveBlending} depthWrite={false} /></sprite>
+            </group>
+          </group>
+        )}
+      </group>
     </>
   );
 }
@@ -343,6 +454,7 @@ export function PetalThrower({ enabled }: { enabled: boolean }) {
         data.vel[i * 3 + 2] = dir.z * s + (Math.random() - 0.5) * 1.6;
       }
       sound.cheer();
+      motion.gesture = performance.now();
     };
     window.addEventListener('keydown', down);
     return () => window.removeEventListener('keydown', down);

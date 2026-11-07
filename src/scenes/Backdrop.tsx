@@ -26,7 +26,7 @@ function facadeTextures() {
     for (let col = 0; col < 4; col++) {
       const px = 8 + col * 30;
       const py = 8 + row * 30;
-      x.fillStyle = '#39393a';
+      x.fillStyle = '#7d756a';
       x.fillRect(px, py, 20, 20);
       if (r() < 0.32) {
         y.fillStyle = r() < 0.7 ? '#ffc070' : '#ffe6b0';
@@ -39,7 +39,7 @@ function facadeTextures() {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 4;
-    t.repeat.set(5, 6);
+    t.repeat.set(3, 4);
     return t;
   };
   return { map: make(c, true), emissive: make(e, true) };

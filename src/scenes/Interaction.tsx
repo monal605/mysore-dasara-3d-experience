@@ -15,6 +15,7 @@ type Target = { mesh: THREE.Mesh; label: () => string; use: () => void; range: n
 const targets = new Set<Target>();
 let current: Target | null = null;
 
+/** Uses whatever is in focus. Returns true if something was used, so the body can reach out. */
 export function activateFocus() {
   if (!current || !current.mesh.parent) return false;
   current.use();

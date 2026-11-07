@@ -119,7 +119,7 @@ class SoundEngine {
     const { scene, night } = this.ambience;
     const t = ctx.currentTime;
     const indoors = scene === 'durbar';
-    const busy = scene === 'savari' || scene === 'exhibition' || scene === 'parade';
+    const busy = scene === 'savari' || scene === 'parade';
     this.wind.gain.setTargetAtTime(indoors ? 0.004 : scene === 'chamundi' ? 0.06 : 0.018, t, 1);
     this.crowd!.gain.setTargetAtTime(busy ? 0.05 : 0, t, 1);
     this.crickets!.gain.setTargetAtTime(night && !indoors && !busy ? 0.012 : 0, t, 1);

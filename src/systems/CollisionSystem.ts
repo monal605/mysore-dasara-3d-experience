@@ -23,19 +23,7 @@ const layouts: Record<SceneId, SceneLayout> = {
     circles: [...[-1, 1].flatMap((s) => [-6, -2, 2, 6].map((d) => ({ x: s * 14 + d, z: 15, r: 0.35 }))), { x: 0, z: 16, r: 2.3 }, { x: 7.2, z: 7.4, r: 0.25 }, { x: 8.8, z: 7.4, r: 0.25 }],
     platforms: [{ ...area(-22, 22, -8.4, 5.2), h: 1.2 }, { ...area(-4.5, 4.5, 5.2, 7.4), h: 0, ramp: { z0: 5.2, z1: 7.4, h0: 1.2, h1: 0 } }],
   },
-  savari: { bounds: area(-34, 96, -4.3, 4.3), surface: 'earth', solid: [], circles: [], platforms: [] },
-  village: {
-    bounds: area(-30, 30, -18, 32), surface: 'earth',
-    solid: [box(-7.5, -1.8, 6, 3.6), box(0, -3.6, 5.6, 3.6), box(7.5, -1.8, 6, 3.6), box(10, 6, 2.8, 2.8)],
-    circles: [{ x: -9, z: 6, r: 1.15 }],
-    platforms: [{ ...box(-7.5, -0.9, 6.8, 5.8), h: 0.5 }, { ...box(0, -2.7, 6.2, 5.4), h: 0.5 }, { ...box(7.5, -0.9, 6.8, 5.8), h: 0.5 }],
-  },
-  exhibition: {
-    bounds: area(-26, 26, -20, 24), surface: 'earth',
-    solid: Array.from({ length: 7 }, (_, i) => box((i - 3) * 3.6, 0.1, 3.3, 2.5)),
-    circles: [{ x: -3.6, z: -12, r: 0.7 }, { x: 3.6, z: -12, r: 0.7 }],
-    platforms: [],
-  },
+  savari: { bounds: area(-31, 96, -4.3, 4.3), surface: 'earth', solid: [box(-27, 5.2, 3.4, 4.4), box(-27, -5.2, 3.4, 4.4)], circles: [], platforms: [] },
   parade: {
     bounds: area(-28, 28, -14, 28), surface: 'earth',
     solid: [area(-18, 18, -22, -14.4)],
@@ -46,7 +34,7 @@ const layouts: Record<SceneId, SceneLayout> = {
     bounds: area(-10.4, 10.4, -21, 21), surface: 'stone',
     solid: [],
     circles: [-1, 1].flatMap((s) => Array.from({ length: 8 }, (_, i) => ({ x: s * 6.4, z: -17.5 + i * 5, r: 0.6 }))),
-    platforms: [{ ...box(0, -17.5, 8, 5), h: 0.5 }],
+    platforms: [{ ...box(0, -17.5, 8, 5), h: 0.5 }, { ...box(8.4, -8, 3.6, 9), h: 0.4 }],
   },
   chamundi: {
     bounds: area(-34, 34, -30, 34), surface: 'stone',

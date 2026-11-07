@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, Suspense, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { getSceneTextures } from '../systems/TextureSystem';
@@ -7,6 +7,7 @@ import { game, useGame } from '../systems/GameState';
 import { sound } from '../systems/AudioSystem';
 import { Clickable, Interactable, Lever } from './Interaction';
 import { AimedSpot, type Discovery } from './shared';
+import { Person } from './Figures';
 import { Portal } from './Backdrop';
 import { Palm, Hedge, Tree } from './Nature';
 
@@ -487,6 +488,36 @@ function Switchboard({ position }: { position: [number, number, number] }) {
   );
 }
 
+/** A few visitors taking an evening walk around the fountain, so the forecourt is not deserted. */
+function Strollers() {
+  const walkers = useMemo(() => [
+    { r: 5.2, speed: 0.11, phase: 0, colors: { cloth: '#efe8da', jacket: '#2d5a72', turban: '#e3a62a' } },
+    { r: 5.6, speed: 0.11, phase: 0.35, colors: { cloth: '#d9c3c8', jacket: '#8e2433', turban: '#b4232e' } },
+    { r: 7.4, speed: -0.08, phase: 2.2, colors: { cloth: '#efe8da', jacket: '#efe8da', turban: '#c23a2a' } },
+    { r: 7.8, speed: -0.08, phase: 2.6, colors: { cloth: '#e8d7a8', jacket: '#2f6446', turban: '#e8d7a8' } },
+  ], []);
+  const refs = useRef<(THREE.Group | null)[]>([]);
+  useFrame(({ clock }) => {
+    walkers.forEach((w, i) => {
+      const g = refs.current[i];
+      if (!g) return;
+      const a = clock.elapsedTime * w.speed + w.phase;
+      g.position.set(Math.cos(a) * w.r, 0, 16 + Math.sin(a) * w.r);
+      // Face along the circle, in the direction of travel.
+      g.rotation.y = -a + (w.speed > 0 ? Math.PI : 0);
+    });
+  });
+  return (
+    <group>
+      {walkers.map((w, i) => (
+        <group key={i} ref={(el) => { refs.current[i] = el; }}>
+          <Person role="walker" active colors={w.colors} phase={i * 1.3} />
+        </group>
+      ))}
+    </group>
+  );
+}
+
 /** Landscaped forecourt: paving, lawns, hedges, palms, floodlights and everything you can operate. */
 export function PalaceGrounds({ night }: { night: boolean }) {
   const tex = getSceneTextures();
@@ -520,6 +551,7 @@ export function PalaceGrounds({ night }: { night: boolean }) {
       ))}
       {/* Warm light spilling off the illuminated facade onto the forecourt where you stand */}
       <pointLight position={[0, 7, 11]} color="#ffbe7c" intensity={(lights.arcades ? 90 : 0) + (lights.domes ? 50 : 0)} distance={46} decay={1.45} />
+      <Suspense fallback={null}><Strollers /></Suspense>
       <Switchboard position={[-8, 0, 7.6]} />
       <TempleBell position={[8, 0, 7.4]} />
       <Fountain position={[0, 0, 16]} />
@@ -528,7 +560,7 @@ export function PalaceGrounds({ night }: { night: boolean }) {
         game.actions.travel('durbar');
       }} />
       <Portal to="savari" name="Jamboo Savari Route" position={[33, 0, 28]} rotation={-0.7} />
-      <Portal to="village" name="Heritage Village" position={[-33, 0, 28]} rotation={0.7} />
+      <Portal to="chamundi" name="Chamundi Hill" position={[-33, 0, 28]} rotation={0.7} />
     </group>
   );
 }

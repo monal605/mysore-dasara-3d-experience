@@ -17,7 +17,7 @@ from mathutils import Vector
 ARGS = sys.argv[sys.argv.index('--') + 1:]
 MALE, FEMALE, UAL, OUT = ARGS[:4]
 PREVIEW = ARGS[4] if len(ARGS) > 4 else None
-CLIPS = ['Walk_Formal_Loop', 'Walk_Loop', 'Idle_Loop', 'Idle_Torch_Loop', 'Sitting_Idle_Loop', 'Dance_Loop', 'Driving_Loop']
+CLIPS = ['Walk_Formal_Loop', 'Walk_Loop', 'Idle_Loop', 'Idle_Torch_Loop', 'Sitting_Idle_Loop', 'Dance_Loop', 'Driving_Loop', 'Jog_Fwd_Loop', 'Interact', 'Swim_Fwd_Loop']
 COAT_BONES = ('spine_01', 'spine_02', 'spine_03', 'clavicle_l', 'clavicle_r', 'upperarm_l', 'upperarm_r', 'lowerarm_l', 'lowerarm_r', 'pelvis')
 DHOTI_BONES = ('pelvis', 'thigh_l', 'thigh_r', 'calf_l', 'calf_r')
 

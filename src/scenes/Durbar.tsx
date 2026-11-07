@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { game } from '../systems/GameState';
 import { sound } from '../systems/AudioSystem';
 import { getSceneTextures } from '../systems/TextureSystem';
-import { goldMaterial } from './Figures';
+import { Person, goldMaterial } from './Figures';
+import { PlayableDrum, YakshaganaFigure } from './Environments';
 import { archOutline, seeded } from './geometry';
 import { Clickable, Interactable, WallSwitch } from './Interaction';
 import { AimedSpot, useInstances, type Discovery } from './shared';
@@ -12,33 +13,50 @@ import { AimedSpot, useInstances, type Discovery } from './shared';
  * A walk-in interpretation of a palace durbar hall: gilded peacock-blue columns, an inlaid floor,
  * stained-glass skylights and chandeliers, each lit from a real switch on the wall by the door.
  */
+/** Polished cream marble with faint veining, laid in squares with small inlaid stars at the corners. */
 function inlaidFloor() {
   const c = document.createElement('canvas');
   c.width = c.height = 512;
   const x = c.getContext('2d')!;
-  x.fillStyle = '#d9cdb8';
+  x.fillStyle = '#e4dccb';
   x.fillRect(0, 0, 512, 512);
   const r = seeded(4);
-  for (let i = 0; i < 900; i++) {
-    x.fillStyle = `rgba(${90 + r() * 60},${80 + r() * 50},${70 + r() * 40},${r() * 0.05})`;
-    x.fillRect(r() * 512, r() * 512, r() * 40, r() * 4);
+  // Veins: long, faint, wandering strokes
+  for (let i = 0; i < 26; i++) {
+    x.strokeStyle = `rgba(${120 + r() * 40},${110 + r() * 30},${95 + r() * 30},${0.05 + r() * 0.08})`;
+    x.lineWidth = 0.6 + r() * 1.6;
+    x.beginPath();
+    let px = r() * 512, py = r() * 512;
+    x.moveTo(px, py);
+    for (let k = 0; k < 8; k++) { px += (r() - 0.3) * 90; py += (r() - 0.5) * 60; x.lineTo(px, py); }
+    x.stroke();
   }
-  x.translate(256, 256);
-  x.strokeStyle = '#7a3a2a';
-  x.lineWidth = 8;
-  x.strokeRect(-246, -246, 492, 492);
-  ['#2a5866', '#a98a4c', '#6e3a30', '#3f5c4c'].forEach((col, ring) => {
-    x.fillStyle = col;
-    const n = 8 + ring * 4;
-    for (let i = 0; i < n; i++) {
-      x.save();
-      x.rotate((i / n) * Math.PI * 2);
+  for (let i = 0; i < 1400; i++) {
+    x.fillStyle = `rgba(${110 + r() * 60},${100 + r() * 50},${90 + r() * 40},${r() * 0.05})`;
+    x.fillRect(r() * 512, r() * 512, 2 + r() * 6, 1 + r() * 2);
+  }
+  // Joints
+  x.strokeStyle = 'rgba(80,64,46,0.35)';
+  x.lineWidth = 2;
+  for (let i = 0; i <= 512; i += 256) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, 512); x.stroke(); x.beginPath(); x.moveTo(0, i); x.lineTo(512, i); x.stroke(); }
+  // Eight-pointed star inlays where the joints cross
+  const star = (cx: number, cy: number) => {
+    x.save();
+    x.translate(cx, cy);
+    for (const [rad, col] of [[34, '#6b4a34'], [24, '#2f5048'], [11, '#b08d4a']] as const) {
+      x.fillStyle = col;
       x.beginPath();
-      x.ellipse(0, -(50 + ring * 44), 15 + ring * 2, 34 + ring * 3, 0, 0, Math.PI * 2);
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * Math.PI * 2;
+        const rr = k % 2 ? rad * 0.48 : rad;
+        x.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      x.closePath();
       x.fill();
-      x.restore();
     }
-  });
+    x.restore();
+  };
+  for (const cx of [0, 256, 512]) for (const cy of [0, 256, 512]) star(cx, cy);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -53,7 +71,7 @@ function stainedGlass() {
   x.fillStyle = '#10201f';
   x.fillRect(0, 0, 512, 512);
   x.translate(256, 256);
-  const cols = ['#d9a01f', '#1f7f8f', '#b42a3a', '#3f8f4f', '#e8d48a', '#2a4aa0'];
+  const cols = ['#c9a25a', '#6f8f86', '#a9645a', '#8a9a6a', '#e3d2a2', '#7084a0'];
   [230, 180, 130, 84, 44].forEach((rad, ring) => {
     const n = 24 - ring * 3;
     for (let i = 0; i < n; i++) {
@@ -74,6 +92,43 @@ function stainedGlass() {
   });
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** Leaded window glass: small diamond panes in muted amber, green and rose, held in dark lead came. */
+function leadedGlass() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const x = c.getContext('2d')!;
+  const r = seeded(31);
+  const tones = ['#d9b778', '#c79a52', '#9fb08a', '#c99a8e', '#e3cf9c', '#8fa6a0'];
+  const w = 32;
+  const h = 44;
+  for (let row = -1; row < 25; row++) {
+    for (let col = -1; col < 9; col++) {
+      const cx = col * w + (row % 2 ? w / 2 : 0);
+      const cy = row * (h / 2);
+      x.fillStyle = tones[Math.floor(r() * tones.length)];
+      x.beginPath();
+      x.moveTo(cx, cy - h / 2); x.lineTo(cx + w / 2, cy); x.lineTo(cx, cy + h / 2); x.lineTo(cx - w / 2, cy);
+      x.closePath();
+      x.fill();
+      x.strokeStyle = '#2b2118';
+      x.lineWidth = 3;
+      x.stroke();
+    }
+  }
+  // A quiet central medallion
+  x.strokeStyle = '#2b2118';
+  x.lineWidth = 4;
+  x.fillStyle = '#b5523f';
+  x.beginPath(); x.arc(128, 150, 46, 0, Math.PI * 2); x.fill(); x.stroke();
+  x.fillStyle = '#e3c26a';
+  x.beginPath(); x.arc(128, 150, 22, 0, Math.PI * 2); x.fill(); x.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
   return t;
 }
 
@@ -145,7 +200,7 @@ function Throne({ onDiscover }: { onDiscover: (d: Discovery) => void }) {
 
 export function DurbarHall({ onDiscover, night }: { onDiscover: (d: Discovery) => void; night: boolean }) {
   const tex = getSceneTextures();
-  const floor = useMemo(() => { const t = inlaidFloor(); t.repeat.set(6, 12); return t; }, []);
+  const floor = useMemo(() => { const t = inlaidFloor(); t.repeat.set(4, 8); return t; }, []);
   const glass = useMemo(() => stainedGlass(), []);
   // A tall cusped window, with UVs mapped so the glass pattern fills the arch.
   const windowShape = useMemo(() => {
@@ -156,6 +211,13 @@ export function DurbarHall({ onDiscover, night }: { onDiscover: (d: Discovery) =
     for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / 2.2 + 0.5, (pos.getY(i) + 2.1) / 4.6);
     return g;
   }, []);
+  const windowFrame = useMemo(() => {
+    const outer = new THREE.Shape(archOutline(0, -2.25, 2.3, 3.15, 5, 40));
+    outer.holes.push(new THREE.Path(archOutline(0, -2.1, 2, 3.1, 5, 40).reverse()));
+    return new THREE.ShapeGeometry(outer);
+  }, []);
+  const leaded = useMemo(() => leadedGlass(), []);
+  useEffect(() => () => leaded.dispose(), [leaded]);
   const [front, setFront] = useState(true);
   const [rear, setRear] = useState(true);
   const [sky, setSky] = useState(true);
@@ -176,7 +238,7 @@ export function DurbarHall({ onDiscover, night }: { onDiscover: (d: Discovery) =
     <group>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.005, 0]} receiveShadow>
         <planeGeometry args={[W, L]} />
-        <meshStandardMaterial map={floor} roughness={0.2} metalness={0.05} />
+        <meshStandardMaterial map={floor} roughness={0.14} metalness={0.02} />
       </mesh>
       {wall([-W / 2 - 0.2, H / 2, 0], [0.4, H, L])}
       {wall([W / 2 + 0.2, H / 2, 0], [0.4, H, L])}
@@ -195,10 +257,12 @@ export function DurbarHall({ onDiscover, night }: { onDiscover: (d: Discovery) =
           {zs.map((z) => <Column key={z} position={[s * 6.4, 0, z]} height={H - 0.28} />)}
           {/* Tall glowing arched windows */}
           {zs.map((z) => (
-            <mesh key={`w${z}`} position={[s * (W / 2 - 0.02), 4.2, z]} rotation={[0, -s * Math.PI / 2, 0]}>
-              <primitive object={windowShape} attach="geometry" />
-              <meshStandardMaterial map={glass} emissiveMap={glass} emissive="#ffffff" emissiveIntensity={night ? 0.2 : 1.1} />
-            </mesh>
+            <group key={`w${z}`} position={[s * (W / 2 - 0.02), 4.2, z]} rotation={[0, -s * Math.PI / 2, 0]}>
+              <mesh geometry={windowShape}>
+                <meshStandardMaterial map={leaded} emissiveMap={leaded} emissive="#ffffff" emissiveIntensity={night ? 0.22 : 1.15} roughness={0.2} />
+              </mesh>
+              <mesh geometry={windowFrame} material={goldMaterial()} position={[0, 0, 0.01]} />
+            </group>
           ))}
         </group>
       ))}
@@ -214,6 +278,19 @@ export function DurbarHall({ onDiscover, night }: { onDiscover: (d: Discovery) =
       {[-10, 0].map((z) => <Chandelier key={z} position={[0, H - 3, z]} on={rear} />)}
       {[10].map((z) => <Chandelier key={z} position={[0, H - 3, z]} on={front} />)}
       <Throne onDiscover={onDiscover} />
+      {/* A crimson runner leads from the door to the throne */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 1.5]} receiveShadow><planeGeometry args={[3.2, 36]} /><meshStandardMaterial color="#7a1324" roughness={0.92} /></mesh>
+      {[-1, 1].map((s) => <mesh key={s} rotation={[-Math.PI / 2, 0, 0]} position={[s * 1.45, 0.014, 1.5]}><planeGeometry args={[0.14, 36]} /><meshStandardMaterial color="#c79a42" metalness={0.6} roughness={0.45} /></mesh>)}
+      {/* Royal standard-bearers flanking the throne */}
+      {[-1, 1].map((s) => <group key={s} position={[s * 2.6, 0.5, -15.2]} rotation={[0, -Math.PI / 2, 0]}><Person role="flag" colors={{ cloth: '#efe8da', jacket: '#7a1020', turban: '#c79a2c' }} phase={s} /></group>)}
+      {/* The court musicians' dais: three drums to play and a Yakshagana performer to cue */}
+      <mesh position={[8.4, 0.2, -8]} castShadow receiveShadow><boxGeometry args={[3.6, 0.4, 9]} /><meshStandardMaterial color="#6e1f28" roughness={0.7} /></mesh>
+      <mesh material={goldMaterial()} position={[6.62, 0.36, -8]}><boxGeometry args={[0.05, 0.06, 9]} /></mesh>
+      {[-6.2, -5.2, -4.2].map((z, i) => (
+        <PlayableDrum key={z} position={[8.2, 0.72, z]} radius={0.24 - i * 0.03} color={['#7a2a1d', '#5d3a20', '#8e5a2a'][i]} pitch={[110, 170, 245][i]} name={['big dollu drum', 'chende drum', 'thavil drum'][i]} />
+      ))}
+      <YakshaganaFigure position={[8.8, 0.4, -10.6]} soundAt={[8.8, 1.6, -10.6]} turn={Math.PI} />
+      <Clickable position={[8.4, 1.6, -8]} title="music at the court" text="Dasara at the palace is accompanied by court musicians, and the festival stages Karnataka's performance traditions, among them Yakshagana, with its towering crowns and chende drums, and the Dollu Kunitha drum dance." onDiscover={onDiscover} hit={[3.4, 3, 8]} range={8} />
       <AimedSpot position={[0, H - 0.5, -12]} target={[0, 1.4, -17.5]} angle={0.42} penumbra={0.6} intensity={spot ? 260 : 0} distance={17} color="#fff0cc" />
       {/* Switches by the door */}
       <mesh position={[-7.5, 1.45, 20.95]} rotation={[0, 0, 0]} receiveShadow><boxGeometry args={[2.9, 0.7, 0.02]} /><meshStandardMaterial color="#3e2a1e" roughness={0.6} /></mesh>

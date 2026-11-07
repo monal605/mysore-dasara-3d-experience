@@ -286,6 +286,10 @@ export function ChamundiHill({ onDiscover, night }: { onDiscover: (d: Discovery)
   useEffect(() => () => game.set({ legend: false }), []);
   const light = (i: number) => {
     if (lit[i]) return;
+    if (!game.get().held) {
+      game.toast('The lamp needs a flame. Take a brass oil lamp from the temple doorway first.', 3400);
+      return;
+    }
     const n = lit.filter(Boolean).length;
     const next = [...lit];
     next[i] = true;
@@ -305,6 +309,19 @@ export function ChamundiHill({ onDiscover, night }: { onDiscover: (d: Discovery)
     <group>
       <Terrain night={night} />
       <Gopura position={[0, 0, -19]} />
+      {/* A brass lamp burning in the temple doorway: carry its flame to the nine lamps */}
+      <Interactable label="Take a brass oil lamp from the doorway" hit={[2.8, 3.4, 1.6]} hitAt={[0, 1.7, 0]} range={4} position={[0, 0, -13.3]} onUse={() => {
+        game.set({ held: 'lamp' });
+        sound.ignite([0, 1, -13]);
+        game.toast('You carry the temple lamp. Its flame will light the nine lamps.', 3800);
+      }}>
+        {[-0.7, 0.7].map((x) => (
+          <group key={x} position={[x, 0, 0]}>
+            <mesh position={[0, 0.45, 0]} castShadow><cylinderGeometry args={[0.06, 0.2, 0.9, 14]} /><meshStandardMaterial color="#b58a3c" metalness={1} roughness={0.32} /></mesh>
+            <mesh position={[0, 0.92, 0]}><cylinderGeometry args={[0.16, 0.05, 0.06, 14]} /><meshStandardMaterial color="#b58a3c" metalness={1} roughness={0.32} /></mesh>
+          </group>
+        ))}
+      </Interactable>
       <MahishasuraStatue position={[18, 0, 4]} onDiscover={onDiscover} />
       <NandiBull position={[-18, 0, 2]} />
       {lamps.map((p, i) => <NightLamp key={i} index={i} position={p} lit={lit[i]} onLight={() => light(i)} />)}
@@ -320,7 +337,7 @@ export function ChamundiHill({ onDiscover, night }: { onDiscover: (d: Discovery)
       {[[-30, 8], [30, 10]].map(([x, z], i) => <Palm key={i} position={[x, 0, z]} seed={i + 94} height={8} />)}
       <Clickable position={[0, 0, -14.2]} title="the Chamundeshwari Temple" text="Atop Chamundi Hill stands the temple of goddess Chamundeshwari, the patron deity of the Mysore royal family, with a towering seven-tiered gateway. Pilgrims climb about a thousand stone steps to reach it, and the Jamboo Savari honours her. The gateway here is an interpretation." onDiscover={onDiscover} hit={[13, 26, 1]} hitAt={[0, 11, 0]} range={22} />
       <Clickable position={[-18, 0, 2]} title="the Nandi bull" text="Part way up Chamundi Hill sits a great monolithic Nandi, Shiva's bull, carved in the 17th century from a single block of black granite and about 4.9 metres tall." onDiscover={onDiscover} hit={[5, 4, 3]} hitAt={[0, 1.8, 0]} range={9} />
-      <Portal to="exhibition" name="Exhibition Grounds" position={[-9, 0, 31]} rotation={Math.PI} />
+      <Portal to="parade" name="Torchlight Parade" position={[-9, 0, 31]} rotation={Math.PI} />
       <Portal to="palace" name="Palace Forecourt" position={[9, 0, 31]} rotation={Math.PI} />
     </group>
   );

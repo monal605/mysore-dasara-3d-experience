@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo } from 'react';
 import * as THREE from 'three';
 
-export type SceneId = 'palace' | 'savari' | 'village' | 'exhibition' | 'parade' | 'durbar' | 'chamundi';
+export type SceneId = 'palace' | 'savari' | 'parade' | 'durbar' | 'chamundi';
 export type Discovery = { title: string; text: string };
 
 /** Spot light with its own target object, so it can aim at an arbitrary point. */

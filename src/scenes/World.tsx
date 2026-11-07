@@ -1,6 +1,6 @@
-import { Suspense, useEffect, useMemo, useRef } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { Environment, Lightformer, OrbitControls, Stars } from '@react-three/drei';
+import { Environment, Lightformer, OrbitControls, PerformanceMonitor, Stars } from '@react-three/drei';
 import { Bloom, EffectComposer, N8AO, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing';
 import { ToneMappingMode } from 'postprocessing';
 import * as THREE from 'three';
@@ -11,9 +11,9 @@ import { useGame, type TimeOfDay } from '../systems/GameState';
 import { City, Hills } from './Backdrop';
 import { ChamundiHill } from './Chamundi';
 import { DurbarHall } from './Durbar';
-import { Exhibition, Parade, Savari, Village } from './Environments';
+import { Parade, Savari } from './Environments';
 import { InteractionSystem } from './Interaction';
-import { FirstPerson, HeldItem, PetalThrower } from './Player';
+import { FirstPerson, PetalThrower, PlayerBody } from './Player';
 import { Palace, PalaceGrounds } from './Palace';
 import type { Discovery, SceneId } from './shared';
 
@@ -22,14 +22,14 @@ export type { Discovery, SceneId } from './shared';
 type WorldProps = {
   quality: string; replayKey: number; scene: SceneId; time: TimeOfDay; procession: boolean; parade: boolean; gold: string;
   onDiscover: (item: Discovery) => void; aerial: boolean; onCaptureReady: (capture: () => void) => void; hero?: boolean; immersive?: boolean;
+  /** Menus are showing: the world keeps animating, but at a lower frame rate to save power. */
+  paused?: boolean; batterySaver?: boolean;
 };
 
 /** Overhead camera for the aerial view, and a static framing behind the menus. */
 const views: Record<SceneId, { pos: [number, number, number]; target: [number, number, number]; aerial: [number, number, number]; max: number }> = {
   palace: { pos: [6, 5.5, 40], target: [0, 8.5, 0], aerial: [34, 38, 52], max: 110 },
   savari: { pos: [14, 2.6, 3.4], target: [0, 2.6, -0.8], aerial: [30, 34, 34], max: 110 },
-  village: { pos: [3, 4.2, 19], target: [0, 2, 0], aerial: [0, 24, 24], max: 70 },
-  exhibition: { pos: [4, 3.6, 16], target: [0, 3.2, -3], aerial: [0, 22, 26], max: 70 },
   parade: { pos: [0, 5.5, 21], target: [0, 4.5, -2], aerial: [0, 26, 26], max: 70 },
   durbar: { pos: [0, 2.6, 17], target: [0, 3, -14], aerial: [0, 7.4, 19], max: 24 },
   chamundi: { pos: [4, 4, 30], target: [0, 7, -14], aerial: [28, 34, 48], max: 110 },
@@ -161,13 +161,48 @@ function PostFX({ quality, night }: { quality: string; night: boolean }) {
   return (
     // Keyed so every buffer is rebuilt at the new size; ambient occlusion otherwise samples stale depth.
     <EffectComposer key={`${quality}-${dpr}`} multisampling={0}>
-      <N8AO halfRes={!high} aoRadius={1.6} distanceFalloff={0.6} intensity={night ? 1.6 : 2.6} quality={high ? 'high' : 'medium'} />
-      <Bloom mipmapBlur luminanceThreshold={1} luminanceSmoothing={0.2} intensity={night ? 1.25 : 0.35} radius={0.78} />
+      {/* Ambient occlusion is the most expensive pass, so only High pays for it. */}
+      {high ? <N8AO halfRes aoRadius={1.6} distanceFalloff={0.6} intensity={night ? 1.6 : 2.4} quality="medium" /> : <></>}
+      <Bloom mipmapBlur luminanceThreshold={1} luminanceSmoothing={0.2} intensity={night ? 1.2 : 0.35} radius={0.75} resolutionScale={0.5} />
       <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
       <Vignette offset={0.28} darkness={night ? 0.62 : 0.4} />
       <SMAA />
     </EffectComposer>
   );
+}
+
+/**
+ * Paces rendering instead of drawing as fast as the display allows: 60 fps while you play, 30 with
+ * the battery saver, 24 behind menus, nothing at all in a background tab. Moving shadows are redrawn
+ * every other frame except on High. This is what keeps a laptop cool.
+ */
+function FrameDriver({ fps, shadowEvery }: { fps: number; shadowEvery: number }) {
+  const invalidate = useThree((s) => s.invalidate);
+  const gl = useThree((s) => s.gl);
+  const frame = useRef(0);
+  useEffect(() => {
+    let raf = 0;
+    let last = 0;
+    const loop = (t: number) => {
+      raf = requestAnimationFrame(loop);
+      if (t - last >= 1000 / fps - 2) {
+        last = t;
+        invalidate();
+      }
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [fps, invalidate]);
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = false;
+    gl.shadowMap.needsUpdate = true;
+    return () => { gl.shadowMap.autoUpdate = true; };
+  }, [gl]);
+  useFrame(() => {
+    frame.current++;
+    if (frame.current % shadowEvery === 0) gl.shadowMap.needsUpdate = true;
+  }, -1);
+  return null;
 }
 
 /** Static framing behind menus, and the overhead view. First-person movement is handled by FirstPerson. */
@@ -209,8 +244,6 @@ function SceneContent({ scene, time, procession, parade, replayKey, gold, onDisc
       {outdoors && <Hills color={skies[hour].hills} night={noiseFree} y={scene === 'chamundi' ? -74 : 0} />}
       {scene === 'palace' && <><Palace night={isNight} gold={gold} onDiscover={onDiscover} /><PalaceGrounds night={isNight} /></>}
       {scene === 'savari' && <Suspense fallback={null}><Savari active={procession} replayKey={replayKey} onDiscover={onDiscover} night={isNight} gold={gold} /></Suspense>}
-      {scene === 'village' && <Suspense fallback={null}><Village onDiscover={onDiscover} night={isNight} /></Suspense>}
-      {scene === 'exhibition' && <Suspense fallback={null}><Exhibition onDiscover={onDiscover} night={isNight} /></Suspense>}
       {scene === 'parade' && <Suspense fallback={null}><Parade active={parade} replayKey={replayKey} onDiscover={onDiscover} /></Suspense>}
       {scene === 'durbar' && <Suspense fallback={null}><DurbarHall onDiscover={onDiscover} night={isNight} /></Suspense>}
       {scene === 'chamundi' && <Suspense fallback={null}><ChamundiHill onDiscover={onDiscover} night={isNight} /></Suspense>}
@@ -218,7 +251,7 @@ function SceneContent({ scene, time, procession, parade, replayKey, gold, onDisc
       <CameraRig scene={scene} aerial={aerial} hero={hero} immersive={immersive} />
       <FirstPerson scene={scene} enabled={immersive} />
       <InteractionSystem enabled={immersive} />
-      <HeldItem />
+      <Suspense fallback={null}><PlayerBody visible={!hero && (immersive || aerial)} /></Suspense>
       <PetalThrower enabled={immersive} />
       <PostFX quality={quality} night={isNight} />
     </>
@@ -226,23 +259,29 @@ function SceneContent({ scene, time, procession, parade, replayKey, gold, onDisc
 }
 
 export default function World(props: WorldProps) {
-  const dpr: number | [number, number] = props.quality === 'Low' ? 1 : props.quality === 'High' ? [1.5, 2] : [1, 1.5];
+  // Base resolution per quality, never above the screen's own; the monitor lowers it if frames drop.
+  const base = Math.min(window.devicePixelRatio || 1, props.quality === 'Low' ? 0.75 : props.quality === 'High' ? 1.5 : 1);
+  const [scale, setScale] = useState(1);
   const capture = useRef<(() => void) | null>(null);
   const activeScene = useRef(props.scene);
   useEffect(() => { activeScene.current = props.scene; }, [props.scene]);
   useEffect(() => { props.onCaptureReady(() => capture.current?.()); }, [props.onCaptureReady]);
+  const fps = props.paused ? 24 : props.batterySaver || props.quality === 'Low' ? 30 : 60;
   return (
     <Canvas
-      shadows={props.quality === 'Low' ? false : 'soft'}
-      dpr={dpr}
-      camera={{ position: [0, 7, 30], fov: 45, near: 0.1, far: 6000 }}
-      gl={{ antialias: props.quality === 'Low', powerPreference: 'high-performance', preserveDrawingBuffer: true }}
+      frameloop="demand"
+      shadows={props.quality === 'Low' ? false : props.quality === 'High' ? 'soft' : true}
+      dpr={Math.max(0.5, base * scale)}
+      camera={{ position: [0, 7, 30], fov: 45, near: 0.16, far: 6000 }}
+      gl={{ antialias: props.quality === 'Low', powerPreference: 'high-performance' }}
       onCreated={(state) => {
         const { gl } = state;
         if (import.meta.env.DEV) (window as unknown as { __r3f: unknown }).__r3f = state;
         gl.toneMapping = THREE.ACESFilmicToneMapping;
         gl.toneMappingExposure = 1.0;
+        // Render a fresh frame and copy it in the same task, so no preserved drawing buffer is needed.
         capture.current = () => {
+          state.advance(performance.now());
           gl.domElement.toBlob((blob) => {
             if (!blob) return;
             const url = URL.createObjectURL(blob);
@@ -255,6 +294,8 @@ export default function World(props: WorldProps) {
         };
       }}
     >
+      <FrameDriver fps={fps} shadowEvery={props.quality === 'High' ? 1 : 2} />
+      {!props.paused && <PerformanceMonitor flipflops={4} onDecline={() => setScale((v) => Math.max(0.6, +(v - 0.15).toFixed(2)))} onIncline={() => setScale((v) => Math.min(1, +(v + 0.1).toFixed(2)))} />}
       <SceneContent {...props} />
     </Canvas>
   );

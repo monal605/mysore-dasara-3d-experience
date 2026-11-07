@@ -4,8 +4,8 @@ import type { Discovery, SceneId } from '../scenes/shared';
 
 /** Shared state between the 3D world and the HUD, kept outside React so per-frame code can read it cheaply. */
 export type TimeOfDay = 'dawn' | 'day' | 'dusk' | 'night';
-export type Ride = 'howdah' | 'wheel' | 'throne';
-export type Held = 'torch' | 'lantern';
+export type Ride = 'howdah' | 'throne';
+export type Held = 'torch' | 'lamp';
 
 type State = {
   focus: { label: string; action: boolean } | null;

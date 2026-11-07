@@ -30,17 +30,23 @@ You walk through the festival in first person. Click to capture the mouse, then:
 
 ## Places and what you can do
 
-- **The Royal Palace:** throw the switchboard's levers to light the arcades, domes and floodlights, each running along its outline; change the lighting colour; ring the bell; open the fountain valve; climb the steps and walk through the great arch.
-- **The Durbar Hall:** a walk-in hall with wall switches for each chandelier, the skylight shutters and a throne spotlight. Sit on the throne.
-- **Jamboo Savari:** signal the drummers to march, offer the elephant sugarcane, climb into the howdah and ride the road past shops and crowds to the clock tower. Each street lamp has its own switch.
-- **Cultural Heritage Village:** light each veranda's oil lamp, play three drums, draw water from the well and cue a Yakshagana performer.
-- **Dasara Exhibition:** start and stop the giant wheel and its lights, ride a gondola, work each stall's pull cord and carry a lantern through the fair.
+The experience is deliberately focused on four places, each built out in depth:
+
+- **The Royal Palace and its Durbar Hall:** throw the switchboard's levers to light the arcades, domes and floodlights, each running along its outline; change the lighting colour; ring the bell; open the fountain valve. Climb the steps and walk through the great arch into the Durbar Hall, where wall switches work each chandelier, the skylight shutters and a throne spotlight. On the court musicians' dais you can play three drums and cue a Yakshagana performer, then sit on the throne.
+- **Jamboo Savari:** set out through the palace gateway, signal the drummers to march, offer the elephant sugarcane, climb into the howdah and ride the road past shops and crowds to the clock tower. Each street lamp has its own switch.
 - **Torchlight Parade:** take a torch from the rack, carry it to the cauldron to begin the parade, and fire the mortars yourself.
-- **Chamundi Hill:** light the nine lamps of Navaratri above the city. Each tells part of the Mahishasura legend; the ninth brings on the night, a mandala across the sky and rising lanterns.
+- **Chamundi Hill:** take the brass lamp burning in the temple doorway and carry its flame to the nine lamps of Navaratri. Each tells part of the Mahishasura legend; the ninth brings on the night, a mandala across the sky and rising lanterns.
 
-Stone gateways walk you from one place to the next. Reading a field note adds it to your stories. Sound is generated live with positioned sources, so headphones let you hear where a drum or firework is.
+You have a body: look down to see your feet and stride, your hand reaches out when you use something, and carried flames are held in your hands. Stone gateways walk you from one place to the next. Reading a field note adds it to your stories. Sound is generated live with positioned sources, so headphones let you hear where a drum or firework is.
 
-In the aerial view, the camera icon saves a PNG of the current view. Captures of all seven environments are in `screenshots/`.
+In the aerial view, the camera icon saves a PNG of the current view. Captures of the four places and the Durbar Hall are in `screenshots/`.
+
+## Keeping a laptop cool
+
+- Rendering is paced, not free-running: 60 fps while you play, 30 with the battery saver or on Low, 24 behind menus, and nothing in a background tab.
+- Medium renders at one pixel per CSS pixel (not the display's full Retina density), and resolution drops automatically if frames start to slip.
+- Moving shadows are redrawn every other frame on Medium, and ambient occlusion, the most expensive pass, is only used on High.
+- Crowds are instanced and their swaying is done in the vertex shader, so a crowd costs a few draw calls.
 
 ## Architecture
 
@@ -48,13 +54,13 @@ In the aerial view, the camera icon saves a PNG of the current view. Captures of
 src/
   App.tsx                      Landing, scene selection, HUD, controls and settings
   scenes/World.tsx             Canvas, time of day, sky, lights, fog, post-processing, scene switching
-  scenes/Player.tsx            First-person controller, riding, flight, carried objects, petals
+  scenes/Player.tsx            First-person controller and visible body, riding, flight, carried objects, petals
   scenes/Interaction.tsx       Crosshair targeting, interactable objects, switches and levers
   scenes/Backdrop.tsx          Distant hills, instanced city, gateways between scenes
-  scenes/Durbar.tsx            Walk-in hall with working switches and the throne
+  scenes/Durbar.tsx            Walk-in hall: switches, court musicians' dais, standard-bearers, throne
   scenes/Chamundi.tsx          Hilltop, temple gateway, nine lamps, sky mandala and lanterns
   scenes/Palace.tsx            Indo-Saracenic palace: arcades, onion domes, chhatris, bulb illumination
-  scenes/Environments.tsx      Jamboo Savari, heritage village, exhibition grounds, torchlight parade
+  scenes/Environments.tsx      Jamboo Savari, torchlight parade, court performers
   scenes/Figures.tsx           Loads the glTF elephant, performers and instanced crowds; howdah and props
   scenes/Nature.tsx            Trees (foliage cards), coconut palms, hedges
   scenes/geometry.ts           Geometry builders: cusped arches, onion-dome lathe, hip roof, tapered tubes
@@ -87,9 +93,9 @@ blender --background --factory-startup --python tools/blender/build_people.py --
 
 | VR principle | Implemented features |
 | --- | --- |
-| Immersion | Eye-level first-person view with mouse-look, head bob and footsteps that vary by surface; climbable steps and collision; riding the howdah, giant wheel and throne from their own point of view; carrying a torch or lantern that lights the world; spatial generated sound; chrome-free HUD while exploring |
-| Interaction | Crosshair targeting of about 70 operable objects: wall switches, levers, street lamps, oil lamps, drums, a bell, a well, a fountain, mortars, a torch-and-cauldron chain and the procession itself; objects animate, sound and change the world in response |
-| Imagination | Flying like Garuda; changing the hour; walking into a palace hall; connected places with a city and hills beyond them; lighting the nine lamps of a legend, which answers with a mandala in the sky |
+| Immersion | A visible, animated body (feet, stride, reaching hands, carried flames) under an eye-level first-person view with mouse-look, head bob and footsteps that vary by surface; climbable steps and collision; riding the howdah, giant wheel and throne from their own point of view; carrying a torch or lantern that lights the world; spatial generated sound; chrome-free HUD while exploring |
+| Interaction | Crosshair targeting of operable objects: wall switches, levers, street lamps, drums, a bell, a fountain, mortars, flame-carrying chains (torch to cauldron, temple lamp to the nine lamps) and the procession itself; objects animate, sound and change the world in response, and your hand reaches out to use them |
+| Imagination | Flying like Garuda; changing the hour; walking from the forecourt into a palace hall; connected places with a city and hills beyond them; lighting the nine lamps of a legend, which answers with a mandala in the sky |
 
 ## Computer graphics concepts
 
@@ -114,11 +120,11 @@ Graphics quality: **Low** disables shadows and post-processing; **Medium** uses 
 | Asset | Source | Licence |
 | --- | --- | --- |
 | Human base meshes (Superhero Male and Female) | [Universal Base Characters](https://quaternius.itch.io/universal-base-characters) by Quaternius | CC0 1.0 |
-| Walk, idle, torch, sitting, dance and driving clips | [Universal Animation Library](https://quaternius.itch.io/universal-animation-library) by Quaternius | CC0 1.0 |
-| Coats, dhotis, turbans and crowd figures | Derived from the above by `tools/blender/build_people.py` | Project work |
+| Walk, jog, idle, torch, sitting, dance, driving, interact and swim clips | [Universal Animation Library](https://quaternius.itch.io/universal-animation-library) by Quaternius | CC0 1.0 |
+| Coats, dhotis, turbans, crowd figures and the player's body | Derived from the above by `tools/blender/build_people.py` | Project work |
 | Elephant model, textures and animation | Generated by `tools/blender/build_elephant.py` | Project work |
 | Palace, other scenes and all other textures | Generated in `src/` | Project work |
 
 ## Project notes
 
-All scenes are original interpretations for an academic demonstration, not surveyed or photogrammetric replicas; the palace, hall and temple gateway are inspired by the real places rather than measured from them, and the legend is retold in brief. Audio is generated, not recorded. Performance has not been benchmarked on the target MacBook Air. The heaviest view, Jamboo Savari, draws about 1.2 million triangles in about 1,200 draw calls per frame, including the shadow pass; if the frame rate is low, choose **Low** or **Medium** in Settings.
+All scenes are original interpretations for an academic demonstration, not surveyed or photogrammetric replicas; the palace, hall and temple gateway are inspired by the real places rather than measured from them, and the legend is retold in brief. Audio is generated, not recorded. Performance has not been benchmarked on the target MacBook Air. At 1920×1080 on Medium, the heaviest view, Jamboo Savari, draws about 0.93 million triangles per frame including the shadow pass. If the laptop runs warm, turn on the battery saver or choose Low in Settings.

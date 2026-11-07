@@ -362,19 +362,36 @@ export function Crowd({ spots, seed = 3 }: { spots: { x0: number; x1: number; z:
   useInstances(refs.fSkin, data.fSkin);
   useInstances(refs.fHair, data.fHair);
   useLayoutEffect(() => () => Object.values(geos).forEach((g) => g.dispose()), [geos]);
+  // Each figure sways and shifts its weight a little, offset by its instance number, so the crowd
+  // feels alive. It is done in the vertex shader, so it costs almost nothing.
+  const sway = useMemo(() => ({ value: 0 }), []);
+  const shaders = useMemo(() => {
+    const make = (rough: number) => {
+      const m = new THREE.MeshStandardMaterial({ roughness: rough });
+      m.onBeforeCompile = (shader) => {
+        shader.uniforms.uSway = sway;
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nuniform float uSway;')
+          .replace('#include <begin_vertex>', `#include <begin_vertex>
+            float id = float(gl_InstanceID);
+            float h = clamp(position.y / 1.7, 0.0, 1.0);
+            transformed.x += sin(uSway * (0.9 + mod(id, 5.0) * 0.12) + id * 1.7) * 0.045 * h * h;
+            transformed.z += cos(uSway * 0.7 + id * 2.3) * 0.03 * h * h;
+            transformed.y += max(0.0, sin(uSway * 2.1 + id * 0.9)) * 0.012;`);
+      };
+      return m;
+    };
+    return { cloth: make(0.88), skin: make(0.65), hair: make(0.7) };
+  }, [sway]);
+  useFrame(({ clock }) => { sway.value = clock.elapsedTime; });
   return (
     <group>
       {(['m', 'f'] as const).map((g) => (
         <group key={g}>
-          <instancedMesh ref={refs[`${g}Cloth`]} args={[geos[`${g}Cloth`], undefined, data[`${g}Cloth`].length]} receiveShadow>
-            <meshStandardMaterial roughness={0.88} />
-          </instancedMesh>
-          <instancedMesh ref={refs[`${g}Skin`]} args={[geos[`${g}Skin`], undefined, data[`${g}Skin`].length]}>
-            <meshStandardMaterial roughness={0.65} />
-          </instancedMesh>
-          <instancedMesh ref={refs[`${g}Hair`]} args={[undefined, undefined, data[`${g}Hair`].length]}>
+          <instancedMesh ref={refs[`${g}Cloth`]} args={[geos[`${g}Cloth`], shaders.cloth, data[`${g}Cloth`].length]} receiveShadow />
+          <instancedMesh ref={refs[`${g}Skin`]} args={[geos[`${g}Skin`], shaders.skin, data[`${g}Skin`].length]} />
+          <instancedMesh ref={refs[`${g}Hair`]} args={[undefined, shaders.hair, data[`${g}Hair`].length]}>
             <sphereGeometry args={[0.092, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.42]} />
-            <meshStandardMaterial roughness={0.7} />
           </instancedMesh>
         </group>
       ))}

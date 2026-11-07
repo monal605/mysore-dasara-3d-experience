@@ -2,7 +2,7 @@
 
 ## 1. Introduction
 
-Mysore Dasara is a desktop browser experience for exploring procedural, physically based 3D interpretations of festival landmarks and activities. The application combines a cinematic introduction, a scene selector and seven connected 3D environments explored in first person. It is designed as a Computer Graphics and Virtual Reality coursework prototype using the three I's as an organizing framework.
+Mysore Dasara is a desktop browser experience for exploring procedural, physically based 3D interpretations of festival landmarks and activities. The application combines a cinematic introduction, a scene selector and four connected 3D environments, plus a walk-in palace hall, explored in first person. It is designed as a Computer Graphics and Virtual Reality coursework prototype using the three I's as an organizing framework.
 
 ## 2. Problem statement
 
@@ -11,7 +11,8 @@ A static description or image gallery provides limited opportunity to inspect a 
 ## 3. Objectives
 
 - Build a responsive desktop browser experience with a clear landing and scene selection flow.
-- Represent the palace, durbar hall, procession, heritage village, exhibition, torchlight parade and Chamundi Hill.
+- Represent the palace and its durbar hall, the Jamboo Savari procession, the torchlight parade and Chamundi Hill, favouring depth in a few places over breadth.
+- Run comfortably on a laptop without overheating it.
 - Put the visitor inside the festival in first person, and make objects in the world operable rather than decorative.
 - Demonstrate perspective viewing, object transforms, material differences, lighting and animation.
 - Make scenes discoverable through trackpad friendly orbit controls, keyboard movement, clickable objects and event controls.
@@ -38,8 +39,8 @@ The cultural information is intentionally introductory. The palace is described 
 
 | Principle | Current implementation |
 | --- | --- |
-| Immersion | First-person view at eye height with pointer-lock mouse-look, head bob and surface-dependent footsteps; collision and climbable steps; riding the howdah and giant wheel and sitting on the throne from their own point of view; a carried torch or lantern that lights the surroundings; generated spatial audio; a HUD that disappears while exploring. |
-| Interaction | Crosshair targeting and `E` or click to use about 70 operable objects: wall switches, levers and street lamps, oil lamps, drums, a bell, a well, a fountain, firework mortars, a torch-and-cauldron chain, and the procession and giant wheel themselves. The user starts these events, so nothing runs on its own pace by default. |
+| Immersion | A visible, animated body under a first-person view at eye height: your feet and stride when you look down, a hand that reaches out when you use something, and flames held in your hands. First-person view with pointer-lock mouse-look, head bob and surface-dependent footsteps; collision and climbable steps; riding the howdah and giant wheel and sitting on the throne from their own point of view; a carried torch or lantern that lights the surroundings; generated spatial audio; a HUD that disappears while exploring. |
+| Interaction | Crosshair targeting and `E` or click to use operable objects: wall switches, levers and street lamps, drums, a bell, a fountain, firework mortars, two flame-carrying chains (torch to cauldron, temple lamp to the nine lamps), and the procession itself. The user starts these events, so nothing runs on its own pace by default. |
 | Imagination | Flying like Garuda; changing the hour across dawn, midday, dusk and night; walking into a palace hall; gateways joining the places under one skyline; and the Nine Nights, where lighting each lamp tells part of the legend and the ninth brings on the night, a sky mandala and rising lanterns. |
 
 ## 8. Computer Graphics concepts
@@ -57,6 +58,8 @@ The cultural information is intentionally introductory. The palace is described 
 - **Animation and particles:** an elephant lateral-sequence gait with knee flexion; a rotating giant wheel and torch formation; flickering flames; fireworks as a point-sprite particle system with ballistic motion, drag and fading.
 - **Atmosphere:** exponential fog and a gradient sky shader with a sun glow by day, and a moon and star field by night.
 - **Collision:** per-axis tests let the player slide along solids; a height function with platforms and ramps supports stairs, with a step limit that stops the player at high ledges; moving obstacles such as the elephant push the player aside.
+- **First-person body:** the player is the same rigged figure as the performers, standing under the camera with its head collapsed and the near clipping plane trimming the collar. Its animation is chosen from movement each frame (idle, walk, jog played forwards or backwards, sit, fly), with an upper-body clip blended in per bone for reaching and for holding flames between both hands.
+- **Power use:** rendering runs on demand and is paced by a frame driver (60 fps in play, 30 with the battery saver, 24 behind menus); resolution is capped at one pixel per CSS pixel on Medium and lowered automatically by a performance monitor; shadows are refreshed every other frame on Medium; crowd motion runs in the vertex shader.
 - **Lighting efficiency:** the sun's shadow frustum follows the player in fixed steps to avoid shimmer, and switchable lights stay allocated at zero intensity, because changing the number of lights would force shader recompilation and a visible stutter.
 - **Sound:** all audio is synthesised with Web Audio, using HRTF panners for positioned sources and a listener updated from the camera.
 
@@ -66,7 +69,7 @@ The visual system uses a dark navy base, warm gold accents, ivory text, restrain
 
 ## 10. Results and verification
 
-The production build completes with `npm run build`, and TypeScript checks pass. All seven environments were checked in the browser. Interactions in every scene were exercised through the same input path as a user's key presses and the results checked, including the light circuits, stairs, rides, the torch-and-cauldron chain and all nine lamps. Seven 1920×1080 captures are included in `screenshots/`. At 1920×1080 on Medium, triangles per frame including shadow passes were about 1.17 million in Jamboo Savari (1,181 draw calls), 0.69 million in the parade, 0.59 million in the palace, and under 0.1 million in the village, exhibition, hall and hilltop. The bundle is split into separate vendor chunks (Three.js, React Three Fiber, Drei and the post-processing library). No measured frame-rate or device benchmark is claimed.
+The production build completes with `npm run build`, and TypeScript checks pass. All four places and the hall were checked in the browser. Interactions in every scene were exercised through the same input path as a user's key presses and the results checked, including the light circuits, stairs, rides, the torch-and-cauldron chain and all nine lamps. Five 1920×1080 captures are included in `screenshots/`. At 1920×1080 on Medium, triangles per frame including shadow passes were about 0.93 million in Jamboo Savari, 0.70 million in the parade and the palace forecourt, and under 0.1 million in the hall and on the hilltop.17 million in Jamboo Savari (1,181 draw calls), 0.69 million in the parade, 0.59 million in the palace, and under 0.1 million in the village, exhibition, hall and hilltop. The bundle is split into separate vendor chunks (Three.js, React Three Fiber, Drei and the post-processing library). No measured frame-rate or device benchmark is claimed.
 
 ## 11. Limitations
 
@@ -75,7 +78,8 @@ The production build completes with `npm run build`, and TypeScript checks pass.
 - Crowds are static instanced figures, low in detail when viewed up close, and they do not react to the player.
 - Buildings beyond the walkable areas are simple shapes, and the palace wings cannot be entered; only the central arch leads inside.
 - Flight ignores collision. Mouse capture depends on the browser's pointer-lock support; dragging to look is the fallback.
-- Automated checks exercised the logic with stepped frames, so real-time feel should be judged by a person using the application.
+- Automated checks exercised the logic with stepped frames, so real-time feel and actual device temperature should be judged by a person using the application.
+- The player's body uses the performers' heroic proportions, and its stride can slide slightly when strafing because the walk clip is played forwards or backwards only.
 - The elephant's skin weights are distance-based rather than hand painted, and its clips are hand-authored by script rather than motion captured.
 - Audio is generated ambient tone, not recorded festival music or crowd audio.
 - Movement collision uses rectangular footprints, not detailed collision meshes.
@@ -88,4 +92,4 @@ Add culturally reviewed interpretive content; licensed or original festival reco
 
 ## 13. Conclusion
 
-The prototype places the visitor inside seven connected environments in first person and makes the festival respond to them, while exposing core graphics techniques in source code. It provides a working foundation for a semester project and makes its procedural scope and unmeasured performance limits explicit.
+The prototype places the visitor inside four connected environments in first person and makes the festival respond to them, while exposing core graphics techniques in source code. It provides a working foundation for a semester project and makes its procedural scope and unmeasured performance limits explicit.

@@ -6,6 +6,7 @@ import { sound } from '../systems/AudioSystem';
 import { getSceneTextures } from '../systems/TextureSystem';
 import { Portal, City } from './Backdrop';
 import { Person, goldMaterial } from './Figures';
+import { useGLTF } from '@react-three/drei';
 import { seeded, taperedTube, worldBox } from './geometry';
 import { Clickable, Interactable } from './Interaction';
 import { Palm, Tree } from './Nature';
@@ -28,37 +29,45 @@ const nights = [
   'The ninth night. She strikes him down on this very hill. The tenth dawn is Vijayadashami, the day of victory, and the city that bears his name still celebrates it.',
 ];
 
-function Gopura({ position }: { position: [number, number, number] }) {
-  const tex = getSceneTextures();
-  const tiers = useMemo(() => Array.from({ length: 7 }, (_, i) => ({ w: 12 - i * 1.45, h: 2.5 - i * 0.14, d: 7.5 - i * 0.85 })), []);
-  let y = 5.4;
+const TEMPLE_URL = `${import.meta.env.BASE_URL}models/temple.glb`;
+const NANDI_URL = `${import.meta.env.BASE_URL}models/nandi.glb`;
+useGLTF.preload(TEMPLE_URL);
+useGLTF.preload(NANDI_URL);
+
+/** Prepares a loaded static model: shadows on, and gold given the shared gilded material. */
+function useStaticModel(url: string) {
+  const { scene } = useGLTF(url);
+  return useMemo(() => {
+    const c = scene.clone(true);
+    c.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      const m = mesh.material as THREE.MeshStandardMaterial;
+      if (/Gold/.test(m.name)) mesh.material = goldMaterial();
+    });
+    return c;
+  }, [scene]);
+}
+
+/**
+ * The temple gateway, built in Blender by tools/blender/build_chamundi.py: a seven-tiered Dravidian
+ * gopuram with a granite base, sculpture niches, miniature-shrine parapets and a crown of kalashas,
+ * set in the compound wall with the gilded sanctum tower behind. Lamplight glows from the passage.
+ */
+function Temple({ position, night }: { position: [number, number, number]; night: boolean }) {
+  const model = useStaticModel(TEMPLE_URL);
+  const glow = useRef<THREE.PointLight>(null);
+  useFrame(({ clock }) => {
+    if (glow.current) glow.current.intensity = (night ? 26 : 8) * (0.9 + Math.sin(clock.elapsedTime * 9) * 0.06 + Math.sin(clock.elapsedTime * 21) * 0.04);
+  });
   return (
     <group position={position}>
-      <mesh position={[0, 2.7, 0]} castShadow receiveShadow><boxGeometry args={[13, 5.4, 9]} /><meshStandardMaterial map={tex.stone.map} color="#a59a85" roughness={0.92} /></mesh>
-      <mesh position={[0, 2.1, 4.52]}><planeGeometry args={[2.6, 4.2]} /><meshStandardMaterial color="#160f0a" emissive="#ff9a44" emissiveIntensity={0.6} /></mesh>
-      {tiers.map((t, i) => {
-        const at = y + t.h / 2;
-        y += t.h;
-        return (
-          <group key={i} position={[0, at, 0]}>
-            <mesh castShadow receiveShadow><boxGeometry args={[t.w, t.h, t.d]} /><meshStandardMaterial color={i % 2 ? '#d7c8a8' : '#c9b48c'} roughness={0.85} /></mesh>
-            <mesh position={[0, t.h / 2 + 0.05, 0]} castShadow><boxGeometry args={[t.w + 0.5, 0.14, t.d + 0.5]} /><meshStandardMaterial color="#8f7f68" roughness={0.9} /></mesh>
-            {Array.from({ length: Math.max(3, 9 - i) }, (_, k, ) => {
-              const n = Math.max(3, 9 - i);
-              return (
-                <group key={k} position={[-t.w / 2 + ((k + 0.5) * t.w) / n, -0.2, t.d / 2 + 0.05]}>
-                  <mesh castShadow><boxGeometry args={[0.46, t.h * 0.56, 0.2]} /><meshStandardMaterial color={['#a9765a', '#7d8b78', '#b89a62', '#8f7486'][(k + i) % 4]} roughness={0.75} /></mesh>
-                  <mesh position={[0, t.h * 0.34, 0]}><sphereGeometry args={[0.2, 10, 8]} /><meshStandardMaterial color="#efe0bd" roughness={0.75} /></mesh>
-                </group>
-              );
-            })}
-          </group>
-        );
-      })}
-      <group position={[0, y, 0]}>
-        <mesh position={[0, 0.5, 0]} rotation={[0, 0, Math.PI / 2]} castShadow><capsuleGeometry args={[0.72, 1.1, 8, 16]} /><meshStandardMaterial color="#c9b48c" roughness={0.85} /></mesh>
-        {[-1, 0, 1].map((s) => <mesh key={s} material={goldMaterial()} position={[s * 0.75, 1.55, 0]} castShadow><coneGeometry args={[0.17, 0.75, 14]} /></mesh>)}
-      </group>
+      <primitive object={model} />
+      {/* Oil lamps burning deep inside the passage */}
+      <pointLight ref={glow} position={[0, 2.6, -2.5]} color="#ff9e4a" intensity={10} distance={12} decay={1.6} />
+      <mesh position={[0, 3.6, -4.6]}><planeGeometry args={[2.6, 4.2]} /><meshBasicMaterial color={new THREE.Color(1.6, 0.75, 0.25)} toneMapped={false} /></mesh>
     </group>
   );
 }
@@ -81,20 +90,15 @@ function MahishasuraStatue({ position, onDiscover }: { position: [number, number
   );
 }
 
-function NandiBull({ position }: { position: [number, number, number] }) {
-  const granite = useMemo(() => new THREE.MeshStandardMaterial({ color: '#28282a', roughness: 0.32, metalness: 0.3 }), []);
+/**
+ * The monolithic Nandi: a recumbent bull carved from black granite with bell chains and a saddle cloth,
+ * on a moulded pedestal, wearing a fresh marigold garland. Built in Blender with baked shading.
+ */
+function NandiBull({ position, rotation = 0 }: { position: [number, number, number]; rotation?: number }) {
+  const model = useStaticModel(NANDI_URL);
   return (
-    <group position={position}>
-      <mesh position={[0, 0.45, 0]} castShadow receiveShadow><boxGeometry args={[4.6, 0.9, 2.8]} /><meshStandardMaterial color="#8d8574" roughness={0.9} /></mesh>
-      <group position={[0, 0.9, 0]} scale={1.15}>
-        <mesh material={granite} position={[-0.3, 0.72, 0]} scale={[1.45, 0.78, 0.74]} castShadow><sphereGeometry args={[1, 26, 18]} /></mesh>
-        <mesh material={granite} position={[0.7, 1.32, 0]} scale={[0.48, 0.5, 0.46]} castShadow><sphereGeometry args={[1, 20, 14]} /></mesh>
-        <mesh material={granite} position={[1.32, 1.62, 0]} scale={[0.56, 0.44, 0.34]} castShadow><sphereGeometry args={[1, 20, 14]} /></mesh>
-        {[-1, 1].map((s) => <mesh key={s} material={granite} position={[1.28, 2.05, s * 0.22]} rotation={[s * 0.35, 0, -0.1]} castShadow><coneGeometry args={[0.07, 0.42, 10]} /></mesh>)}
-        {[-1, 1].map((s) => <mesh key={s} material={granite} position={[0.75, 0.2, s * 0.42]} scale={[0.72, 0.2, 0.24]} castShadow><sphereGeometry args={[1, 14, 10]} /></mesh>)}
-        {[-1, 1].map((s) => <mesh key={s} material={granite} position={[-0.9, 0.22, s * 0.56]} scale={[0.72, 0.24, 0.26]} castShadow><sphereGeometry args={[1, 14, 10]} /></mesh>)}
-        <mesh material={goldMaterial()} position={[0.92, 1.0, 0]} rotation={[0.1, Math.PI / 2, 0.2]}><torusGeometry args={[0.42, 0.035, 8, 26]} /></mesh>
-      </group>
+    <group position={position} rotation={[0, rotation, 0]}>
+      <primitive object={model} />
     </group>
   );
 }
@@ -308,9 +312,9 @@ export function ChamundiHill({ onDiscover, night }: { onDiscover: (d: Discovery)
   return (
     <group>
       <Terrain night={night} />
-      <Gopura position={[0, 0, -19]} />
+      <Temple position={[0, 0, -19]} night={night} />
       {/* A brass lamp burning in the temple doorway: carry its flame to the nine lamps */}
-      <Interactable label="Take a brass oil lamp from the doorway" hit={[2.8, 3.4, 1.6]} hitAt={[0, 1.7, 0]} range={4} position={[0, 0, -13.3]} onUse={() => {
+      <Interactable label="Take a brass oil lamp from the doorway" hit={[2.8, 3.4, 1.6]} hitAt={[0, 1.7, 0]} range={4} position={[0, 0, -12.4]} onUse={() => {
         game.set({ held: 'lamp' });
         sound.ignite([0, 1, -13]);
         game.toast('You carry the temple lamp. Its flame will light the nine lamps.', 3800);
@@ -323,20 +327,20 @@ export function ChamundiHill({ onDiscover, night }: { onDiscover: (d: Discovery)
         ))}
       </Interactable>
       <MahishasuraStatue position={[18, 0, 4]} onDiscover={onDiscover} />
-      <NandiBull position={[-18, 0, 2]} />
+      <NandiBull position={[-19, 0, 1]} rotation={Math.PI / 2} />
       {lamps.map((p, i) => <NightLamp key={i} index={i} position={p} lit={lit[i]} onLight={() => light(i)} />)}
       <pointLight position={[0, 3, -2]} color="#ff9a44" intensity={count * 7} distance={32} decay={1.6} />
       {/* Temple floodlights */}
-      <AimedSpot position={[-9, 0.5, -7]} target={[0, 14, -19]} angle={0.55} penumbra={0.7} intensity={night ? 240 : 0} distance={44} color="#ffcf9a" />
-      <AimedSpot position={[9, 0.5, -7]} target={[0, 14, -19]} angle={0.55} penumbra={0.7} intensity={night ? 240 : 0} distance={44} color="#ffcf9a" />
+      <AimedSpot position={[-10, 0.5, -6]} target={[0, 15, -19]} angle={0.62} penumbra={0.7} intensity={night ? 420 : 0} distance={60} color="#ffcf9a" />
+      <AimedSpot position={[10, 0.5, -6]} target={[0, 15, -19]} angle={0.62} penumbra={0.7} intensity={night ? 420 : 0} distance={60} color="#ffcf9a" />
       <AimedSpot position={[14, 0.5, 11]} target={[18, 6, 4]} angle={0.55} penumbra={0.8} intensity={night ? 130 : 0} distance={22} color="#ffdcae" />
-      <AimedSpot position={[-14, 0.5, 8]} target={[-18, 1.6, 2]} angle={0.55} penumbra={0.8} intensity={night ? 80 : 0} distance={20} color="#ffdcae" />
+      <AimedSpot position={[-13, 0.5, 9]} target={[-19, 2.2, 1]} angle={0.55} penumbra={0.8} intensity={night ? 110 : 0} distance={22} color="#ffdcae" />
       <SkyMandala visible={count >= 9} />
       <SkyLanterns count={count} origin={lamps} />
       {[[-27, -15], [27, -14], [-27, 22], [27, 24]].map(([x, z], i) => <Tree key={i} position={[x, 0, z]} seed={i + 90} scale={1.35} />)}
       {[[-30, 8], [30, 10]].map(([x, z], i) => <Palm key={i} position={[x, 0, z]} seed={i + 94} height={8} />)}
-      <Clickable position={[0, 0, -14.2]} title="the Chamundeshwari Temple" text="Atop Chamundi Hill stands the temple of goddess Chamundeshwari, the patron deity of the Mysore royal family, with a towering seven-tiered gateway. Pilgrims climb about a thousand stone steps to reach it, and the Jamboo Savari honours her. The gateway here is an interpretation." onDiscover={onDiscover} hit={[13, 26, 1]} hitAt={[0, 11, 0]} range={22} />
-      <Clickable position={[-18, 0, 2]} title="the Nandi bull" text="Part way up Chamundi Hill sits a great monolithic Nandi, Shiva's bull, carved in the 17th century from a single block of black granite and about 4.9 metres tall." onDiscover={onDiscover} hit={[5, 4, 3]} hitAt={[0, 1.8, 0]} range={9} />
+      <Clickable position={[0, 0, -14.2]} title="the Chamundeshwari Temple" text="Atop Chamundi Hill stands the temple of goddess Chamundeshwari, the patron deity of the Mysore royal family, with a towering seven-tiered gateway. Pilgrims climb about a thousand stone steps to reach it, and the Jamboo Savari honours her. The gateway here is an interpretation." onDiscover={onDiscover} hit={[15, 30, 1]} hitAt={[0, 13, 0]} range={26} />
+      <Clickable position={[-19, 0, 1]} title="the Nandi bull" text="Part way up Chamundi Hill sits a great monolithic Nandi, Shiva's bull, carved in the 17th century from a single block of black granite and about 4.9 metres tall." onDiscover={onDiscover} hit={[3.4, 4.4, 7.2]} hitAt={[0, 2.2, 0]} range={9} />
       <Portal to="parade" name="Torchlight Parade" position={[-9, 0, 31]} rotation={Math.PI} />
       <Portal to="palace" name="Palace Forecourt" position={[9, 0, 31]} rotation={Math.PI} />
     </group>

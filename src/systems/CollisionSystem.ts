@@ -38,8 +38,9 @@ const layouts: Record<SceneId, SceneLayout> = {
   },
   chamundi: {
     bounds: area(-34, 34, -30, 34), surface: 'stone',
-    solid: [box(0, -19, 13, 11)],
-    circles: [{ x: 18, z: 4, r: 2.4 }, { x: -18, z: 2, r: 1.9 }],
+    // Gopuram with its door jambs, the compound wall, and the Nandi on its pedestal.
+    solid: [box(0, -19, 15.4, 11.6), area(-34, -7.4, -19.8, -18.2), area(7.4, 34, -19.8, -18.2), box(-19, 1, 3.4, 7.4)],
+    circles: [{ x: 18, z: 4, r: 2.4 }],
     platforms: [],
   },
 };

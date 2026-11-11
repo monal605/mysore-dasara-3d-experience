@@ -35,7 +35,7 @@ The experience is deliberately focused on four places, each built out in depth:
 - **The Royal Palace and its Durbar Hall:** throw the switchboard's levers to light the arcades, domes and floodlights, each running along its outline; change the lighting colour; ring the bell; open the fountain valve. Climb the steps and walk through the great arch into the Durbar Hall, where wall switches work each chandelier, the skylight shutters and a throne spotlight. On the court musicians' dais you can play three drums and cue a Yakshagana performer, then sit on the throne.
 - **Jamboo Savari:** set out through the palace gateway, signal the drummers to march, offer the elephant sugarcane, climb into the howdah and ride the road past shops and crowds to the clock tower. Each street lamp has its own switch.
 - **Torchlight Parade:** take a torch from the rack, carry it to the cauldron to begin the parade, and fire the mortars yourself.
-- **Chamundi Hill:** take the brass lamp burning in the temple doorway and carry its flame to the nine lamps of Navaratri. Each tells part of the Mahishasura legend; the ninth brings on the night, a mandala across the sky and rising lanterns.
+- **Chamundi Hill:** a seven-tiered gopuram with sculpture niches, miniature-shrine parapets and studded doors, set in its compound wall with the gilded sanctum dome behind, and a garlanded black-granite Nandi resting on its pedestal. Take the brass lamp burning in the temple doorway and carry its flame to the nine lamps of Navaratri. Each tells part of the Mahishasura legend; the ninth brings on the night, a mandala across the sky and rising lanterns.
 
 You have a body: look down to see your feet and stride, your hand reaches out when you use something, and carried flames are held in your hands. Stone gateways walk you from one place to the next. Reading a field note adds it to your stories. Sound is generated live with positioned sources, so headphones let you hear where a drum or firework is.
 
@@ -70,7 +70,7 @@ src/
   systems/AudioSystem.ts       Generated soundscape with spatial one-shots and rhythm loops
   systems/CollisionSystem.ts   Bounds, solid shapes, platforms, ramps and moving obstacles
   styles.css                   Responsive cultural-exhibition design system
-public/models/                 glTF models: elephant, person, crowd_male, crowd_female
+public/models/                 glTF models: elephant, person, crowd_male, crowd_female, temple, nandi
 tools/blender/                 Python scripts that build the models in Blender
 screenshots/                   1920×1080 captures of the five 3D environments
 ```
@@ -81,7 +81,10 @@ screenshots/                   1920×1080 captures of the five 3D environments
 
 ```bash
 blender --background --factory-startup --python tools/blender/build_elephant.py -- public/models
+blender --background --factory-startup --python tools/blender/build_chamundi.py -- public/models
 ```
+
+`build_chamundi.py` builds the Chamundi Hill temple and Nandi on its own, with no downloads.
 
 `build_people.py` also needs the free Quaternius packs listed under Credits:
 
@@ -107,7 +110,7 @@ blender --background --factory-startup --python tools/blender/build_people.py --
 | Post-processing | Screen-space ambient occlusion (N8AO), HDR bloom on emissive bulbs and flames, ACES filmic tone mapping, vignette and SMAA anti-aliasing |
 | Atmosphere | Exponential distance fog and a gradient sky shader (sun glow by day; moon and star field by night) |
 | Instancing | Thousands of palace bulbs, balusters, merlons, foliage cards, palm fronds, bunting and stall goods are instanced, as are crowds of low-poly posed figures tinted per instance |
-| Digital content pipeline | Blender scripts fuse primitives with a voxel remesh, decimate to a game-ready mesh, bake a procedural hide shader from the dense mesh to colour and normal maps, weight the skin to a skeleton and export glTF |
+| Digital content pipeline | Blender scripts fuse primitives with a voxel remesh, decimate to a game-ready mesh, bake a procedural hide shader from the dense mesh to colour and normal maps, weight the skin to a skeleton and export glTF; the temple is assembled from parametric architectural parts with colour and ambient occlusion baked into one texture |
 | Skeletal animation | Rigged glTF characters played through an animation mixer with crossfades; per-bone clip blending lets a figure walk with its legs while its arms hold a torch or drum; an original elephant walk and idle keyframed by script (lateral-sequence gait, knee flexion, trunk, ears, tail) |
 | Other animation | Ping-pong procession route; rotating giant wheel and torch ring; flickering flames; particle fireworks with gravity and fade |
 | Interaction | Per-frame ray casting from the view centre against invisible proxy boxes, per-axis collision sliding, step-height climbing, moving-obstacle push-out, and attaching the camera to moving anchors for rides |
@@ -123,6 +126,7 @@ Graphics quality: **Low** disables shadows and post-processing; **Medium** uses 
 | Walk, jog, idle, torch, sitting, dance, driving, interact and swim clips | [Universal Animation Library](https://quaternius.itch.io/universal-animation-library) by Quaternius | CC0 1.0 |
 | Coats, dhotis, turbans, crowd figures and the player's body | Derived from the above by `tools/blender/build_people.py` | Project work |
 | Elephant model, textures and animation | Generated by `tools/blender/build_elephant.py` | Project work |
+| Chamundi temple (gopuram, compound wall, sanctum tower, deity figures) and Nandi | Generated by `tools/blender/build_chamundi.py` | Project work |
 | Palace, other scenes and all other textures | Generated in `src/` | Project work |
 
 ## Project notes
